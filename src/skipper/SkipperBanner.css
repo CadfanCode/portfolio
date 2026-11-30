@@ -1,11 +1,11 @@
 /* Static by design: this is the version for visitors who asked for less motion,
-   so it appears without a transition and has no tail to point with. Above the
-   76 px strip the sound toggle and the parrot dock share, under the focus exit
-   and the toast. */
+   so it appears without a transition and has no tail to point with. Top left under
+   the back button, which keeps it off the parrot, the sound toggle and the parrot
+   dock in both layouts. */
 .skipper-banner {
   position: fixed;
   left: max(16px, env(safe-area-inset-left));
-  bottom: calc(88px + env(safe-area-inset-bottom));
+  top: calc(84px + env(safe-area-inset-top));
   z-index: 4;
 }
 
