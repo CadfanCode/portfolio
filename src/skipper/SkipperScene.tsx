@@ -8,6 +8,7 @@ import { SKIPPER } from './config'
 import { YACHT } from './dims'
 import { berthFor, sampleArrival, sampleDeparture } from './path'
 import type { PathSample } from './path'
+import { SkipperBubble } from './SkipperBubble'
 import { getLiveSkipper, useSkipperStore } from './useSkipperStore'
 
 /**
@@ -144,6 +145,10 @@ export default function SkipperScene() {
         <boxGeometry args={[YACHT.beam, 1, YACHT.loa]} />
         <meshStandardMaterial ref={material} color="#F5C21E" transparent />
       </mesh>
+      {/* Above the helmsman's head, so the balloon's tail lands on him. */}
+      <group position={[0, YACHT.headHeight + 0.35, YACHT.helmAft]}>
+        <SkipperBubble />
+      </group>
     </group>
   )
 }
