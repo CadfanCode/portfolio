@@ -1,0 +1,195 @@
+import { PerspectiveCamera, Vector3 } from 'three'
+import { describe, expect, it } from 'vitest'
+import { SKIRT_R } from '../scene/archipelago/island'
+import { ISLANDS } from '../scene/archipelago/layout'
+import { CAMERA_STOPS } from '../scene/cameraStops'
+import { WIND_DIR } from '../scene/wind'
+import { fovForAspect } from '../scene/viewport'
+import { YACHT } from './dims'
+import { berthFor, sampleArrival, sampleDeparture } from './path'
+import type { Berth, PathSample } from './path'
+
+const STEP = 0.25
+const ARRIVAL_S = 35
+const DEPARTURE_S = 40
+const EYE = CAMERA_STOPS.cockpit.position
+const TARGET = CAMERA_STOPS.cockpit.target
+
+const VIEWPORTS = [
+  { name: 'landscape', w: 1920, h: 1080, distance: 14 },
+  { name: 'portrait', w: 390, h: 844, distance: 17 },
+] as const
+
+/** A local yacht point (x starboard, y up, z aft) as a world point. */
+function toWorld(s: { x: number; z: number; theta: number }, lx: number, ly: number, lz: number, out: Vector3) {
+  const c = Math.cos(s.theta)
+  const sn = Math.sin(s.theta)
+  return out.set(s.x + lx * c + lz * sn, ly, s.z - lx * sn + lz * c)
+}
+
+function landingCamera(aspect: number): PerspectiveCamera {
+  const cam = new PerspectiveCamera(fovForAspect(aspect), aspect, 0.1, 2000)
+  cam.position.set(...EYE)
+  cam.lookAt(new Vector3(...TARGET))
+  cam.updateMatrixWorld()
+  cam.updateProjectionMatrix()
+  return cam
+}
+
+function run(berth: Berth, kind: 'arrival' | 'departure'): PathSample[] {
+  const total = kind === 'arrival' ? ARRIVAL_S : DEPARTURE_S
+  const fn = kind === 'arrival' ? sampleArrival : sampleDeparture
+  const samples: PathSample[] = []
+  for (let t = 0; t <= total + 1e-9; t += STEP) {
+    samples.push({ ...fn(berth, t, { x: 0, z: 0, theta: 0, speed: 0, fade: 0 }) })
+  }
+  return samples
+}
+
+/** Arc length from the berth, accumulated along the sampled path. */
+function arcFromBerth(samples: PathSample[], fromEnd: boolean): number[] {
+  const order = fromEnd ? [...samples].reverse() : samples
+  const arc = [0]
+  for (let i = 1; i < order.length; i++) {
+    arc.push(arc[i - 1] + Math.hypot(order[i].x - order[i - 1].x, order[i].z - order[i - 1].z))
+  }
+  return fromEnd ? arc.reverse() : arc
+}
+
+describe.each(VIEWPORTS)('berth framing, $name', ({ w, h, distance }) => {
+  const aspect = w / h
+  const berth = berthFor(aspect)
+  const cam = landingCamera(aspect)
+  const p = new Vector3()
+
+  it('puts the helm the authored distance from the eye', () => {
+    const helm = toWorld(berth, 0, 0, YACHT.helmAft, p)
+    expect(Math.hypot(helm.x - EYE[0], helm.z - EYE[2])).toBeGreaterThan(distance - 0.5)
+    expect(Math.hypot(helm.x - EYE[0], helm.z - EYE[2])).toBeLessThan(distance + 0.5)
+  })
+
+  it('keeps the crown, bubble and near-side logo ends inside the frame', () => {
+    // Whichever flank faces the eye is the one the logo must be read from.
+    const centre = toWorld(berth, 0, 0, 0, new Vector3())
+    const toEye = new Vector3(EYE[0] - centre.x, 0, EYE[2] - centre.z)
+    const starboard = toWorld({ ...berth, x: 0, z: 0 }, 1, 0, 0, new Vector3())
+    const side = starboard.dot(toEye) > 0 ? 1 : -1
+    const points: [string, number, number, number][] = [
+      ['crown', 0, YACHT.headHeight, YACHT.helmAft],
+      ['bubble', 0, YACHT.headHeight + 0.6, YACHT.helmAft],
+      ['logo fore', (side * YACHT.beam) / 2, YACHT.logoY, -YACHT.logoFore],
+      ['logo aft', (side * YACHT.beam) / 2, YACHT.logoY, -YACHT.logoAft],
+    ]
+    for (const [name, lx, ly, lz] of points) {
+      const ndc = toWorld(berth, lx, ly, lz, new Vector3()).project(cam)
+      expect(Math.abs(ndc.x), `${name} x`).toBeLessThan(0.95)
+      expect(Math.abs(ndc.y), `${name} y`).toBeLessThan(0.95)
+      expect(ndc.z, `${name} in front`).toBeLessThan(1)
+    }
+  })
+})
+
+describe.each(['arrival', 'departure'] as const)('%s', (kind) => {
+  for (const { name, w, h } of VIEWPORTS) {
+    describe(name, () => {
+      const berth = berthFor(w / h)
+      const samples = run(berth, kind)
+      const arc = arcFromBerth(samples, kind === 'arrival')
+
+      it('stays at or under 3.7 m/s within 60 m of the berth', () => {
+        samples.forEach((s, i) => {
+          if (arc[i] <= 60) expect(s.speed).toBeLessThanOrEqual(3.7)
+        })
+      })
+
+      it('is stationary at the berth end', () => {
+        const s = kind === 'arrival' ? samples[samples.length - 1] : samples[0]
+        expect(s.speed).toBe(0)
+      })
+
+      it('moves as fast as it says it does', () => {
+        for (let i = 1; i < samples.length; i++) {
+          const d = Math.hypot(samples[i].x - samples[i - 1].x, samples[i].z - samples[i - 1].z) / STEP
+          const v = (samples[i].speed + samples[i - 1].speed) / 2
+          expect(Math.abs(d - v)).toBeLessThanOrEqual(0.1 * v + 0.05)
+        }
+      })
+
+      it('is continuous in position and heading', () => {
+        for (let i = 1; i < samples.length; i++) {
+          expect(Math.hypot(samples[i].x - samples[i - 1].x, samples[i].z - samples[i - 1].z)).toBeLessThan(3.5)
+          const dth = Math.atan2(
+            Math.sin(samples[i].theta - samples[i - 1].theta),
+            Math.cos(samples[i].theta - samples[i - 1].theta),
+          )
+          expect(Math.abs(dth)).toBeLessThan(0.12)
+        }
+      })
+
+      it('keeps the hull off the visitor and out of every island', () => {
+        const q = new Vector3()
+        for (const s of samples) {
+          for (let k = 0; k < 9; k++) {
+            const lz = -YACHT.loa / 2 + (k * YACHT.loa) / 8
+            toWorld(s, 0, 0, lz, q)
+            const cz = Math.min(3.8, Math.max(-3.8, q.z))
+            expect(Math.hypot(q.x, q.z - cz)).toBeGreaterThanOrEqual(4)
+            for (const island of ISLANDS) {
+              const dx = q.x - island.centre[0]
+              const dz = q.z - island.centre[1]
+              const cos = Math.cos(island.rotation)
+              const sin = Math.sin(island.rotation)
+              const r = Math.hypot((dx * cos + dz * sin) / island.a, (-dx * sin + dz * cos) / island.b)
+              expect(r, `${island.id}`).toBeGreaterThan(SKIRT_R + 0.1)
+            }
+          }
+        }
+      })
+
+      it('fades with distance from the visitor', () => {
+        const dist = (s: PathSample) => Math.hypot(s.x, s.z)
+        const far = kind === 'arrival' ? samples[0] : samples[samples.length - 1]
+        if (kind === 'arrival') {
+          expect(dist(far)).toBeGreaterThanOrEqual(150)
+          expect(dist(far)).toBeLessThanOrEqual(175)
+        } else {
+          expect(dist(far)).toBeGreaterThan(250)
+        }
+        expect(far.fade).toBe(0)
+        const full = kind === 'arrival' ? 100 : 185
+        for (const s of samples) if (dist(s) < full) expect(s.fade).toBe(1)
+      })
+
+      it('never points into the wind at speed, bar the departure tack', () => {
+        const limit = Math.cos((40 * Math.PI) / 180)
+        let inIrons = 0
+        for (const s of samples) {
+          const bx = -Math.sin(s.theta)
+          const bz = -Math.cos(s.theta)
+          if (s.speed > 1 && -(bx * WIND_DIR.x + bz * WIND_DIR.y) > limit) inIrons += STEP
+        }
+        expect(inIrons).toBeLessThanOrEqual(kind === 'departure' ? 6 : 0)
+      })
+    })
+  }
+})
+
+describe('joins and determinism', () => {
+  for (const { name, w, h } of VIEWPORTS) {
+    it(`arrival ends where departure starts, ${name}`, () => {
+      const berth = berthFor(w / h)
+      const a = sampleArrival(berth, ARRIVAL_S, { x: 0, z: 0, theta: 0, speed: 0, fade: 0 })
+      const d = sampleDeparture(berth, 0, { x: 0, z: 0, theta: 0, speed: 0, fade: 0 })
+      expect(d).toEqual(a)
+    })
+    it(`depends on the berth alone, ${name}`, () => {
+      const fresh = () => ({ x: 0, z: 0, theta: 0, speed: 0, fade: 0 })
+      const b1 = berthFor(w / h)
+      const b2 = { ...b1 }
+      for (const t of [0, 7.5, 21, 34.75]) {
+        expect(sampleArrival(b1, t, fresh())).toEqual(sampleArrival(b2, t, fresh()))
+        expect(sampleDeparture(b1, t, fresh())).toEqual(sampleDeparture(b2, t, fresh()))
+      }
+    })
+  }
+})
