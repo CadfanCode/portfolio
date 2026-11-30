@@ -31,6 +31,8 @@ const DISCARD = /* glsl */ `
  */
 export const fillUniform = { value: 0.28 }
 export const logoFillUniform = { value: 0.42 }
+/** The skipper's own, a little stronger: skin and oilskins go muddier than paint when backlit. */
+export const figureFillUniform = { value: 0.4 }
 
 type ShaderPatch = (shader: WebGLProgramParametersWithUniforms) => void
 
@@ -47,7 +49,7 @@ export function ditherFade(material: Material, key: string, extend?: ShaderPatch
     extend?.(shader)
     shader.uniforms.uFade = fadeUniform
     // Only lit materials have `emissivemap_fragment`; an unlit one has nothing to add to.
-    shader.uniforms.uFill = key.includes('logo') ? logoFillUniform : fillUniform
+    shader.uniforms.uFill = key === 'figure' ? figureFillUniform : key.includes('logo') ? logoFillUniform : fillUniform
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', 'uniform float uFill;\nvoid main() {')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * uFill;')

@@ -28,10 +28,10 @@ export function moveFlutterAttribute(geometry: BufferGeometry): void {
 }
 
 /**
- * The vertex half of the flutter: cloth pushed along its own normal by two
- * out-of-step sines, weighted by `flutterColor.r`. Both faces of a sail sit a few
- * millimetres apart and are displaced from near-identical positions, so they
- * move together and the logo decal stays on the cloth.
+ * The vertex half of the flutter: cloth pushed athwartships by two out-of-step
+ * sines, weighted by `flutterColor.r`. The cloth and its logo decal sit a few
+ * millimetres apart and are displaced from near-identical positions by the same
+ * amount, so the decal stays on the cloth.
  */
 export function patchSail(shader: WebGLProgramParametersWithUniforms): void {
   shader.uniforms.uTime = sailUniforms.uTime
@@ -61,7 +61,9 @@ export function patchSail(shader: WebGLProgramParametersWithUniforms): void {
         float w = flutterColor.r;
         float ph = position.y * 2.3 + position.z * 1.7;
         float wave = 0.6 * sin(uTime * 6.0 + ph) + 0.4 * sin(uTime * 13.1 - ph * 1.9);
-        transformed += normal * (w * w * uAmp * wave);
+        // Along the athwartship axis rather than the normal, so the cloth and its logo
+        // decal, whose normals differ, move by exactly the same amount.
+        transformed.x += w * w * uAmp * wave;
         // Last, so the whole flutter swings across the centreline with the cloth.
         transformed.x *= uSide;
       }`,
@@ -101,4 +103,51 @@ export function bakeToRoot(mesh: Mesh, root: Object3D): void {
   mesh.quaternion.identity()
   mesh.scale.set(1, 1, 1)
   mesh.updateMatrix()
+}
+
+/**
+ * The decal's exported flutter weight is a flat 1, not the cloth's field, so on its
+ * own it would shake at full amplitude on cloth that barely moves. This gives each
+ * decal vertex the cloth's weight there, taken from the three nearest cloth
+ * vertices, once at load. Both must already have had `moveFlutterAttribute` applied.
+ */
+export function matchFlutterWeights(decal: BufferGeometry, cloth: BufferGeometry[]): void {
+  if (decal.userData.flutterMatched) return
+  const pos = decal.getAttribute('position')
+  const weights = decal.getAttribute('flutterColor')
+  if (!weights) return
+  const nearest = [
+    { d: Infinity, w: 0 },
+    { d: Infinity, w: 0 },
+    { d: Infinity, w: 0 },
+  ]
+  for (let i = 0; i < pos.count; i++) {
+    for (const n of nearest) n.d = Infinity
+    for (const g of cloth) {
+      const p = g.getAttribute('position')
+      const c = g.getAttribute('flutterColor')
+      if (!c) continue
+      for (let j = 0; j < p.count; j++) {
+        const dx = p.getX(j) - pos.getX(i)
+        const dy = p.getY(j) - pos.getY(i)
+        const dz = p.getZ(j) - pos.getZ(i)
+        const d = dx * dx + dy * dy + dz * dz
+        if (d >= nearest[2].d) continue
+        nearest[2].d = d
+        nearest[2].w = c.getX(j)
+        nearest.sort((a, b) => a.d - b.d)
+      }
+    }
+    let sum = 0
+    let norm = 0
+    for (const n of nearest) {
+      if (n.d === Infinity) continue
+      const k = 1 / (Math.sqrt(n.d) + 1e-4)
+      sum += n.w * k
+      norm += k
+    }
+    weights.setX(i, norm > 0 ? sum / norm : 0)
+  }
+  weights.needsUpdate = true
+  decal.userData.flutterMatched = true
 }

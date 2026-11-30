@@ -2,7 +2,7 @@ import { FrontSide, MeshBasicMaterial, Quaternion } from 'three'
 import type { Group, Material, Mesh, Object3D } from 'three'
 import { materialsOf } from './dispose'
 import { ditherFade } from './ditherFade'
-import { bakeToRoot, moveFlutterAttribute, patchSail } from './sailMaterial'
+import { bakeToRoot, matchFlutterWeights, moveFlutterAttribute, patchSail } from './sailMaterial'
 import type { YachtParts } from './Yacht'
 
 // Draws before the sea (render order 0), so the sea's depth test is made against
@@ -80,6 +80,13 @@ export function prepareYacht(root: Group): YachtParts {
         ;(mat as Material & { vertexColors: boolean }).vertexColors = false
         // Each face of the sail is seen from its own side only; the mirrored tack relies on it.
         mat.side = FrontSide
+        // The decal sits a few millimetres off the cloth, and the tack's mirror squeezes that gap
+        // toward nothing, so it wins the depth test by offset instead of by distance.
+        if (logo) {
+          mat.polygonOffset = true
+          mat.polygonOffsetFactor = -4
+          mat.polygonOffsetUnits = -8
+        }
         ditherFade(mat, logo ? 'sail-logo' : 'sail', patchSail)
       } else {
         ditherFade(mat, logo ? 'logo' : 'solid')
@@ -92,6 +99,11 @@ export function prepareYacht(root: Group): YachtParts {
     })
     mesh.material = Array.isArray(mesh.material) ? patched : patched[0]
   }
+
+  const sails = nodes.filter((o) => (o as Mesh).isMesh && o.userData.skipperKind === 'sail') as Mesh[]
+  const isDecal = (m: Mesh) => materialsOf(m).some((x) => x.name.toLowerCase().includes('logo'))
+  const cloth = sails.filter((m) => !isDecal(m)).map((m) => m.geometry)
+  for (const m of sails) if (isDecal(m)) matchFlutterWeights(m.geometry, cloth)
 
   const w = wheel as Object3D | null
   const parts: YachtParts = { root, wheel: w, wheelBase: w ? w.quaternion.clone() : new Quaternion(), lid, boom }
