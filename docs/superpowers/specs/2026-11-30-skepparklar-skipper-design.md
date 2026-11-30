@@ -1,7 +1,7 @@
 # SkepparKlar Skipper — Design
 
 Date: 2026-11-30
-Status: approved 2026-11-30, awaiting implementation plan
+Status: approved 2026-11-30, plan written
 
 Marks: **[owner]** = decided by Cai. **[call]** = proposed by the arbiter, open to correction.
 
