@@ -10,6 +10,10 @@ import type { YachtParts } from './Yacht'
 const YACHT_ORDER = -3
 const LID_ORDER = -2
 
+/** Materials already patched, so a render retried over a half-prepared graph does not patch twice. */
+const prepared = new WeakSet<Material>()
+const sailClones = new WeakSet<Material>()
+
 /** Which of the app's parts a node belongs to, by the authored name or any ancestor's. */
 function kindOf(o: Object3D, root: Object3D): 'sail' | 'lid' | 'wheel' | 'solid' {
   for (let n: Object3D | null = o; n && n !== root; n = n.parent) {
@@ -35,26 +39,30 @@ export function prepareYacht(root: Group): YachtParts {
   let lid: Object3D | null = null
   let boom: Object3D | null = null
 
-  root.traverse((o) => {
+  // Collected first: baking a sail reparents it, and a traversal must not have its tree moved under it.
+  const nodes: Object3D[] = []
+  root.traverse((o) => nodes.push(o))
+  for (const o of nodes) {
     const name = o.name.toLowerCase()
     if (!wheel && name.startsWith('wheel')) wheel = o
     if (!lid && name.startsWith('mask_lid')) lid = o
     if (!boom && name.startsWith('boom')) boom = o
     const mesh = o as Mesh
-    if (!mesh.isMesh) return
+    if (!mesh.isMesh) continue
     // `raycast` on a parent group does not reach its children, so each mesh opts out.
     mesh.raycast = () => {}
     mesh.castShadow = false
     mesh.receiveShadow = false
     mesh.frustumCulled = false
-    const kind = kindOf(mesh, root)
+    // Remembered, because baking a sail moves it out from under the node that names it.
+    const kind = (mesh.userData.skipperKind ??= kindOf(mesh, root)) as ReturnType<typeof kindOf>
     mesh.renderOrder = kind === 'lid' ? LID_ORDER : YACHT_ORDER
 
     if (kind === 'lid') {
       if (!(mesh.material instanceof MeshBasicMaterial && !mesh.material.colorWrite)) {
         mesh.material = new MeshBasicMaterial({ colorWrite: false })
       }
-      return
+      continue
     }
     if (kind === 'sail') {
       bakeToRoot(mesh, root)
@@ -63,6 +71,8 @@ export function prepareYacht(root: Group): YachtParts {
     const patched = materialsOf(mesh).map((m) => {
       const seen = patchedOf.get(m)
       if (seen) return seen
+      // Already done by an earlier, abandoned attempt at this same graph.
+      if (kind === 'sail' ? sailClones.has(m) : prepared.has(m)) return m
       // The logo's material is shared with the hull panels, and only the sail's copy may drop vertex colours.
       const mat = kind === 'sail' ? m.clone() : m
       const logo = m.name.toLowerCase().includes('logo') || mesh.name.toLowerCase().includes('logo')
@@ -77,10 +87,11 @@ export function prepareYacht(root: Group): YachtParts {
       // A blended decal still has to write depth, or the sky behind it paints over the logo.
       if (mat.transparent) mat.depthWrite = true
       patchedOf.set(m, mat)
+      ;(kind === 'sail' ? sailClones : prepared).add(mat)
       return mat
     })
     mesh.material = Array.isArray(mesh.material) ? patched : patched[0]
-  })
+  }
 
   const w = wheel as Object3D | null
   const parts: YachtParts = { root, wheel: w, wheelBase: w ? w.quaternion.clone() : new Quaternion(), lid, boom }

@@ -16,7 +16,7 @@
 .skipper-bubble::after {
   content: '';
   position: absolute;
-  left: 50%;
+  left: var(--tail-x, 50%);
   width: 0;
   height: 0;
   border-style: solid;

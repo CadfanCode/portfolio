@@ -107,3 +107,11 @@
   outline: 3px solid #0b4c76;
   outline-offset: 2px;
 }
+
+@media (max-width: 640px) {
+  .skipper-bubble .skipper-message {
+    max-width: 236px;
+    padding: 11px 14px 12px;
+    font-size: 14px;
+  }
+}

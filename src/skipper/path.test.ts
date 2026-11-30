@@ -17,8 +17,8 @@ const EYE = CAMERA_STOPS.cockpit.position
 const TARGET = CAMERA_STOPS.cockpit.target
 
 const VIEWPORTS = [
-  { name: 'landscape', w: 1920, h: 1080, distance: 14 },
-  { name: 'portrait', w: 390, h: 844, distance: 17 },
+  { name: 'landscape', w: 1920, h: 1080 },
+  { name: 'portrait', w: 390, h: 844 },
 ] as const
 
 /** A local yacht point (x starboard, y up, z aft) as a world point. */
@@ -57,26 +57,58 @@ function arcFromBerth(samples: PathSample[], fromEnd: boolean): number[] {
   return fromEnd ? arc.reverse() : arc
 }
 
+/** The visitor's own heel, as `worldFrame` rolls the sea about +Z through the origin. */
+const HEEL = 0.083
+
+/**
+ * The top of the visitor's coachroof as it cuts the landing view, in tan space
+ * (ndc scaled by tan of the half fov on each axis): nothing below this line can be
+ * seen from the cockpit, and nothing left of its first point is behind it.
+ */
+const COACHROOF: [number, number][] = [
+  [-0.695, -0.188],
+  [-0.301, 0.01],
+  [0.04, 0.012],
+]
+
+/** Height of the coachroof line at `xt`; minus infinity left of it, where there is nothing to hide behind. */
+function coachroofY(xt: number): number {
+  if (xt < COACHROOF[0][0]) return -Infinity
+  for (let i = 1; i < COACHROOF.length; i++) {
+    const [x0, y0] = COACHROOF[i - 1]
+    const [x1, y1] = COACHROOF[i]
+    if (xt <= x1) return y0 + ((y1 - y0) * (xt - x0)) / (x1 - x0)
+  }
+  return COACHROOF[COACHROOF.length - 1][1]
+}
+
 /** The visitor's own mast stands at about ndc.x -0.04 in the landing view, and its sails hide everything to the right of it. */
 const BUBBLE_PX = { w: 280, h: 180 }
 
 const FRAMES = [
-  { name: 'landscape 1600x900', w: 1600, h: 900, distance: 14, min: -0.97, max: -0.08 },
-  { name: 'landscape 1920x1080', w: 1920, h: 1080, distance: 14, min: -0.97, max: -0.08 },
-  { name: 'portrait 390x844', w: 390, h: 844, distance: 17, min: -0.95, max: -0.06 },
+  { name: 'landscape 1600x900', w: 1600, h: 900, near: 15, far: 18.2, min: -0.97, max: -0.08 },
+  { name: 'landscape 1920x1080', w: 1920, h: 1080, near: 15, far: 18.2, min: -0.97, max: -0.08 },
+  { name: 'portrait 390x844', w: 390, h: 844, near: 17, far: 20, min: -0.95, max: -0.06 },
 ] as const
 
-describe.each(FRAMES)('berth framing, $name', ({ w, h, distance, min, max }) => {
+describe.each(FRAMES)('berth framing, $name', ({ w, h, near, far, min, max }) => {
   const aspect = w / h
   const berth = berthFor(aspect)
   const cam = landingCamera(aspect)
   const p = new Vector3()
   const portrait = aspect < 1
 
-  it('puts the helm the authored distance from the eye', () => {
+  it('shows the visitor his side, not his bow', () => {
+    const berth = berthFor(w / h)
+    const toHim = Math.atan2(berth.x - CAMERA_STOPS.cockpit.position[0], -(berth.z - CAMERA_STOPS.cockpit.position[2]))
+    const off = Math.abs(Math.sin(-berth.theta - toHim))
+    expect(off).toBeGreaterThan(Math.sin(((w > h ? 75 : 50) * Math.PI) / 180))
+  })
+
+  it('puts the helm within the authored range of distances from the eye (landscape 15-18 m, portrait 17-20 m)', () => {
     const helm = toWorld(berth, 0, 0, YACHT.helmAft, p)
-    expect(Math.hypot(helm.x - EYE[0], helm.z - EYE[2])).toBeGreaterThan(distance - 0.5)
-    expect(Math.hypot(helm.x - EYE[0], helm.z - EYE[2])).toBeLessThan(distance + 0.5)
+    expect(Math.hypot(helm.x - EYE[0], helm.z - EYE[2])).toBeGreaterThanOrEqual(near)
+    expect(Math.hypot(helm.x - EYE[0], helm.z - EYE[2])).toBeLessThanOrEqual(far)
   })
 
   it('keeps the crown, stern, bubble and near-side logo ends left of the visitor\'s mast', () => {
@@ -108,6 +140,39 @@ describe.each(FRAMES)('berth framing, $name', ({ w, h, distance, min, max }) => 
       expect(bubble.x - half, 'bubble left').toBeGreaterThanOrEqual(-0.97)
       expect(bubble.x + half, 'bubble right').toBeLessThanOrEqual(0.12)
       expect(bubble.y + (BUBBLE_PX.h * 2) / h, 'bubble top').toBeLessThan(1)
+    }
+  })
+
+  it('still shows the logo, sheer and stern past the coachroof when the world is heeled', () => {
+    const side = -1
+    const tanV = Math.tan((cam.fov * Math.PI) / 360)
+    const tanH = tanV * aspect
+    const points: [string, number, number, number, number][] = [
+      ['logo bottom fore', side * (YACHT.beam / 2), 0.23, -YACHT.logoFore, 0.012],
+      ['logo bottom aft', side * (YACHT.beam / 2), 0.23, -YACHT.logoAft, 0.012],
+      ['logo top fore', side * (YACHT.beam / 2), 1.07, -YACHT.logoFore, 0],
+      ['logo top aft', side * (YACHT.beam / 2), 1.07, -YACHT.logoAft, 0],
+      ['sheer at the helm', side * (YACHT.beam / 2), 1.0, YACHT.helmAft, 0],
+      ['stern topsides', 0, 0.6, YACHT.loa / 2, 0],
+    ]
+    for (const roll of [0, HEEL]) {
+      for (const [name, lx, ly, lz, slack] of points) {
+        const world = toWorld(berth, lx, ly, lz, new Vector3())
+        const heeled = new Vector3(
+          world.x * Math.cos(roll) - world.y * Math.sin(roll),
+          world.x * Math.sin(roll) + world.y * Math.cos(roll),
+          world.z,
+        )
+        const ndc = heeled.project(cam)
+        const label = `${name}, roll ${roll}`
+        expect(ndc.x, label).toBeGreaterThanOrEqual(min)
+        expect(Math.abs(ndc.y), label).toBeLessThan(0.95)
+        const xt = ndc.x * tanH
+        // Landscape holds the stern clear of the mast's sails by a stricter margin than ndc -0.08.
+        if (!portrait && name === 'stern topsides') expect(xt, label).toBeLessThanOrEqual(-0.2)
+        else expect(ndc.x, label).toBeLessThanOrEqual(max)
+        expect(coachroofY(xt) - ndc.y * tanV, label).toBeLessThanOrEqual(slack)
+      }
     }
   })
 

@@ -20,6 +20,8 @@ const RESERVE_TOP = 76
 const PHONE_MAX_W = 640
 /** Space between the box's bottom edge and the anchor: the tail's length, less a little overlap. */
 const TAIL_GAP = 20
+/** Nearest the tail may come to the box's corners, in px: the corner radius plus half the tail. */
+const TAIL_MIN = 36
 
 /** The box's size until the first measurement lands: the CSS max-width and a three-line balloon. */
 const BOX_GUESS = { w: 280, h: 130 }
@@ -76,7 +78,12 @@ function Balloon() {
     )
     // Imperative on purpose: this callback already runs outside React in drei's
     // frame loop, and routing the flag through state would re-render per frame.
-    box.current?.setAttribute('data-clamped', String(r.clamped))
+    // A box nudged sideways keeps its tail and slides it along the bottom edge; the
+    // tail only goes when there is no longer a spot on the box above his head.
+    const tail = ax - r.x
+    const pointless = behind || tail < TAIL_MIN || tail > w - TAIL_MIN || r.y !== ay - h - TAIL_GAP - top
+    box.current?.setAttribute('data-clamped', String(pointless))
+    box.current?.style.setProperty('--tail-x', `${tail.toFixed(1)}px`)
     // A fresh tuple each time: drei compares it with the last one by reference
     // to decide whether anything moved.
     return [r.x, r.y + top]

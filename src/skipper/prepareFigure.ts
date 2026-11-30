@@ -10,6 +10,10 @@ export type FigureRig = {
   actions: Partial<Record<string, AnimationAction>>
 }
 
+/** Materials patched and clips made additive so far: both must happen once per object, however often this runs. */
+const patched = new WeakSet<object>()
+const additive = new WeakSet<AnimationClip>()
+
 /** The clips that play once and hold their last pose, rather than looping. */
 export const ONE_SHOTS = ['wave', 'shrug', 'salute']
 
@@ -36,6 +40,8 @@ export function prepareFigure(root: Group, clips: AnimationClip[]): FigureRig {
     for (const m of materialsOf(mesh)) {
       if (done.has(m)) continue
       done.add(m)
+      if (patched.has(m)) continue
+      patched.add(m)
       ditherFade(m, 'solid')
     }
   })
@@ -43,7 +49,10 @@ export function prepareFigure(root: Group, clips: AnimationClip[]): FigureRig {
   const mixer = new AnimationMixer(root)
   const actions: FigureRig['actions'] = {}
   for (const clip of clips) {
-    if (clip.name === 'talk') AnimationUtils.makeClipAdditive(clip, 0, clip)
+    if (clip.name === 'talk' && !additive.has(clip)) {
+      additive.add(clip)
+      AnimationUtils.makeClipAdditive(clip, 0, clip)
+    }
     const action = mixer.clipAction(clip)
     if (clip.name === 'talk') action.blendMode = AdditiveAnimationBlendMode
     if (ONE_SHOTS.includes(clip.name)) {

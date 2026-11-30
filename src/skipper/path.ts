@@ -15,15 +15,19 @@ const deg = (d: number) => (d * Math.PI) / 180
  * The two berths, solved against the cockpit camera's resting view (eye
  * [0.34, 1.62, 3.15], a few degrees to port of dead ahead). The visitor's own
  * mast stands at about ndc.x -0.04 there and its sails hide everything to the
- * right of it, so both berths sit well to the left: helm 14 m from the eye at
- * bearing -17 degrees in landscape, 17 m at -12 degrees in portrait, with the
- * crown, stern, bubble and both ends of the port-side logo clear of the mast.
- * Landscape lies broadside, bow just south of west. Portrait is foreshortened,
- * bow south-south-west, 38 degrees off the line of sight: broadside would be too
- * long for a frame 20 degrees wide.
+ * right of it, and their heel (the world rolls 0.083 rad) plus the coachroof hide
+ * the low part of anything left of that: the logo's bottom edge, the sheer at the
+ * helm and the stern's topsides all have to clear that silhouette, which is what
+ * pushes the berths this far out.
+ *
+ * Landscape: helm 18 m from the eye at bearing -23 degrees, bow 240 (WSW), within
+ * a few degrees of dead broadside, so the whole hull logo faces the visitor.
+ * Portrait: helm 19.95 m out at bearing -10, bow 219, 56 degrees off the line of
+ * sight; the logo's bottom edge only just clears the coachroof there and the bubble
+ * is clamped by the component.
  */
-const LANDSCAPE: Berth = { x: -6.45, z: -9.04, theta: deg(114) }
-const PORTRAIT: Berth = { x: -4.3, z: -10.74, theta: deg(158) }
+const LANDSCAPE: Berth = { x: -9.25, z: -11.94, theta: deg(120) }
+const PORTRAIT: Berth = { x: -4.981, z: -14.204, theta: deg(141) }
 
 /** The berth for a viewport aspect: landscape from 1:1 upwards. */
 export function berthFor(aspect: number): Berth {
