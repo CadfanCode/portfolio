@@ -221,8 +221,8 @@ export default function SkipperScene() {
     <group ref={group} visible={false} raycast={() => null}>
       <Yacht parts={parts} motion={motion} />
       <SkipperFigure rig={rig} />
-      {/* Above the helmsman's head, so the balloon's tail lands on him. */}
-      <group position={[0, YACHT.headHeight + 0.35, YACHT.helmAft]}>
+      {/* Above his raised hand, so the balloon does not hide the wave. */}
+      <group position={[0, YACHT.headHeight + 0.7, YACHT.helmAft]}>
         <SkipperBubble />
       </group>
     </group>
