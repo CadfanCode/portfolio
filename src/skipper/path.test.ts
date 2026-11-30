@@ -7,11 +7,12 @@ import { WIND_DIR } from '../scene/wind'
 import { fovForAspect } from '../scene/viewport'
 import { YACHT } from './dims'
 import { berthFor, sampleArrival, sampleDeparture } from './path'
+import { tackOf } from './sailing'
 import type { Berth, PathSample } from './path'
 
 const STEP = 0.25
 const ARRIVAL_S = 35
-const DEPARTURE_S = 40
+const DEPARTURE_S = 55
 const EYE = CAMERA_STOPS.cockpit.position
 const TARGET = CAMERA_STOPS.cockpit.target
 
@@ -56,11 +57,21 @@ function arcFromBerth(samples: PathSample[], fromEnd: boolean): number[] {
   return fromEnd ? arc.reverse() : arc
 }
 
-describe.each(VIEWPORTS)('berth framing, $name', ({ w, h, distance }) => {
+/** The visitor's own mast stands at about ndc.x -0.04 in the landing view, and its sails hide everything to the right of it. */
+const BUBBLE_PX = { w: 280, h: 180 }
+
+const FRAMES = [
+  { name: 'landscape 1600x900', w: 1600, h: 900, distance: 14, min: -0.97, max: -0.08 },
+  { name: 'landscape 1920x1080', w: 1920, h: 1080, distance: 14, min: -0.97, max: -0.08 },
+  { name: 'portrait 390x844', w: 390, h: 844, distance: 17, min: -0.95, max: -0.06 },
+] as const
+
+describe.each(FRAMES)('berth framing, $name', ({ w, h, distance, min, max }) => {
   const aspect = w / h
   const berth = berthFor(aspect)
   const cam = landingCamera(aspect)
   const p = new Vector3()
+  const portrait = aspect < 1
 
   it('puts the helm the authored distance from the eye', () => {
     const helm = toWorld(berth, 0, 0, YACHT.helmAft, p)
@@ -68,7 +79,7 @@ describe.each(VIEWPORTS)('berth framing, $name', ({ w, h, distance }) => {
     expect(Math.hypot(helm.x - EYE[0], helm.z - EYE[2])).toBeLessThan(distance + 0.5)
   })
 
-  it('keeps the crown, bubble and near-side logo ends inside the frame', () => {
+  it('keeps the crown, stern, bubble and near-side logo ends left of the visitor\'s mast', () => {
     // Whichever flank faces the eye is the one the logo must be read from.
     const centre = toWorld(berth, 0, 0, 0, new Vector3())
     const toEye = new Vector3(EYE[0] - centre.x, 0, EYE[2] - centre.z)
@@ -76,17 +87,40 @@ describe.each(VIEWPORTS)('berth framing, $name', ({ w, h, distance }) => {
     const side = starboard.dot(toEye) > 0 ? 1 : -1
     const points: [string, number, number, number][] = [
       ['crown', 0, YACHT.headHeight, YACHT.helmAft],
-      ['bubble', 0, YACHT.headHeight + 0.6, YACHT.helmAft],
+      ['stern', 0, 0.5, YACHT.loa / 2],
       ['logo fore', (side * YACHT.beam) / 2, YACHT.logoY, -YACHT.logoFore],
       ['logo aft', (side * YACHT.beam) / 2, YACHT.logoY, -YACHT.logoAft],
     ]
     for (const [name, lx, ly, lz] of points) {
       const ndc = toWorld(berth, lx, ly, lz, new Vector3()).project(cam)
-      expect(Math.abs(ndc.x), `${name} x`).toBeLessThan(0.95)
+      expect(ndc.x, `${name} x`).toBeGreaterThanOrEqual(min)
+      expect(ndc.x, `${name} x`).toBeLessThanOrEqual(max)
       expect(Math.abs(ndc.y), `${name} y`).toBeLessThan(0.95)
       expect(ndc.z, `${name} in front`).toBeLessThan(1)
     }
+    // The bubble is a 280x180 px box standing on the point above the crown. On a
+    // phone it is clamped into the viewport by the component, so only landscape
+    // is held to it; there it may reach into the sails' side but not past +0.12.
+    const bubble = toWorld(berth, 0, YACHT.headHeight + 0.6, YACHT.helmAft, new Vector3()).project(cam)
+    expect(Math.abs(bubble.y)).toBeLessThan(0.95)
+    if (!portrait) {
+      const half = BUBBLE_PX.w / w
+      expect(bubble.x - half, 'bubble left').toBeGreaterThanOrEqual(-0.97)
+      expect(bubble.x + half, 'bubble right').toBeLessThanOrEqual(0.12)
+      expect(bubble.y + (BUBBLE_PX.h * 2) / h, 'bubble top').toBeLessThan(1)
+    }
   })
+
+  if (portrait) {
+    it('shows the flank at 30 degrees or more to the line of sight, with wind on the right side', () => {
+      const centre = toWorld(berth, 0, 0, 0, new Vector3())
+      const sx = centre.x - EYE[0]
+      const sz = centre.z - EYE[2]
+      const cos = Math.abs(sx * -Math.sin(berth.theta) + sz * -Math.cos(berth.theta)) / Math.hypot(sx, sz)
+      expect((Math.acos(Math.min(1, cos)) * 180) / Math.PI).toBeGreaterThanOrEqual(30)
+      expect(tackOf(berth.theta, WIND_DIR)).toBeGreaterThan(0.15)
+    })
+  }
 })
 
 describe.each(['arrival', 'departure'] as const)('%s', (kind) => {
@@ -146,18 +180,38 @@ describe.each(['arrival', 'departure'] as const)('%s', (kind) => {
         }
       })
 
+      it('never surges like a motorboat', () => {
+        // Open-water speed is brisk but believable, and so is how fast it is gained.
+        for (const s of samples) expect(s.speed).toBeLessThanOrEqual(8)
+        for (let i = 1; i < samples.length; i++) {
+          expect(samples[i].speed - samples[i - 1].speed).toBeLessThanOrEqual(2.2 * 0.25)
+        }
+      })
+
       it('fades with distance from the visitor', () => {
         const dist = (s: PathSample) => Math.hypot(s.x, s.z)
         const far = kind === 'arrival' ? samples[0] : samples[samples.length - 1]
         if (kind === 'arrival') {
-          expect(dist(far)).toBeGreaterThanOrEqual(150)
+          expect(dist(far)).toBeGreaterThanOrEqual(135)
           expect(dist(far)).toBeLessThanOrEqual(175)
         } else {
-          expect(dist(far)).toBeGreaterThan(250)
+          expect(dist(far)).toBeGreaterThan(210)
         }
         expect(far.fade).toBe(0)
-        const full = kind === 'arrival' ? 100 : 185
+        const full = kind === 'arrival' ? 100 : 145
         for (const s of samples) if (dist(s) < full) expect(s.fade).toBe(1)
+      })
+
+      it('stays in the part of the view the visitor\'s own sails leave clear', () => {
+        // Bearing from the eye, 0 = dead ahead (-Z), negative to port.
+        const [lo, hi] = w > h ? [-43, -6] : [-24, -5]
+        const seen = samples.filter((s) => s.fade > 0.2)
+        const inside = seen.filter((s) => {
+          const c = toWorld(s, 0, 0, 0, new Vector3())
+          const bearing = (Math.atan2(c.x - EYE[0], -(c.z - EYE[2])) * 180) / Math.PI
+          return bearing >= lo && bearing <= hi
+        })
+        expect(inside.length / seen.length).toBeGreaterThanOrEqual(0.85)
       })
 
       it('never points into the wind at speed, bar the departure tack', () => {

@@ -22,6 +22,16 @@ const DISCARD = /* glsl */ `
   }
 `
 
+/**
+ * Emissive fill, as a multiple of the diffuse colour, for the paint and for the
+ * logo. The yacht is seen backlit by the sun, where a lit surface goes olive and
+ * grey, so a share of the albedo is added back as light of its own. The scene
+ * scales both by the daylight each frame, so the fill dies with the sun in a
+ * squall or fog rather than glowing in it.
+ */
+export const fillUniform = { value: 0.28 }
+export const logoFillUniform = { value: 0.42 }
+
 type ShaderPatch = (shader: WebGLProgramParametersWithUniforms) => void
 
 /**
@@ -36,6 +46,11 @@ export function ditherFade(material: Material, key: string, extend?: ShaderPatch
   material.onBeforeCompile = (shader) => {
     extend?.(shader)
     shader.uniforms.uFade = fadeUniform
+    // Only lit materials have `emissivemap_fragment`; an unlit one has nothing to add to.
+    shader.uniforms.uFill = key.includes('logo') ? logoFillUniform : fillUniform
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', 'uniform float uFill;\nvoid main() {')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n  totalEmissiveRadiance += diffuseColor.rgb * uFill;')
     shader.fragmentShader = shader.fragmentShader
       .replace('void main() {', `${DISCARD}\nvoid main() {`)
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (ditherNoise() > uFade) discard;')

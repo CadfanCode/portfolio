@@ -10,7 +10,7 @@ import { WIND_DIR, heelAngle } from '../scene/wind'
 import { MODEL_URLS, pickVariant } from './assets'
 import { SKIPPER } from './config'
 import { disposeTree, materialsOf, texturesOf } from './dispose'
-import { fadeUniform } from './ditherFade'
+import { fadeUniform, fillUniform, logoFillUniform } from './ditherFade'
 import { YACHT } from './dims'
 import { berthFor, sampleArrival, sampleDeparture } from './path'
 import type { PathSample } from './path'
@@ -40,6 +40,10 @@ const CUT_FADE_S = 3
 const CAMERA_CLEARANCE = 4
 /** Longest frame step the turn rate is derived from, so a stalled tab does not read as a spin. */
 const MAX_DT = 0.1
+
+/** The emissive fill at full daylight; `ditherFade` explains what it is for. */
+const FILL = 0.28
+const LOGO_FILL = 0.42
 
 const sample: PathSample = { x: 0, z: 0, theta: 0, speed: 0, fade: 1 }
 const motion: Motion = { speed: 0, turnRate: 0, tack: 1 }
@@ -177,6 +181,9 @@ export default function SkipperScene() {
     const t = state.clock.elapsedTime
     const c = sampleConditions(t)
     const amp = c.seaAmp
+    const daylight = Math.min(Math.max(c.sunIntensity / 2.6, 0.35), 1)
+    fillUniform.value = FILL * daylight
+    logoFillUniform.value = LOGO_FILL * daylight
     const { x, z, theta } = sample
     const hl = YACHT.loa / 2
     const hb = YACHT.beam / 2

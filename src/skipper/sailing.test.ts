@@ -51,7 +51,7 @@ describe('tackOf', () => {
     }
   })
   it('is below -0.5 on the final departure leg', () => {
-    sampleDeparture(berthFor(1920 / 1080), 40, s)
+    sampleDeparture(berthFor(1920 / 1080), 55, s)
     expect(tackOf(s.theta, WIND_DIR)).toBeLessThan(-0.5)
   })
   it('is -1 to 1 and smooth through the wind', () => {

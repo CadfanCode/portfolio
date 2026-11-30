@@ -48,7 +48,7 @@ export const SKIPPER: {
     holdS: 14,
     awayWaitS: 60,
     farewellS: 2.5,
-    departS: 40,
+    departS: 55,
     readWordsPerS: 2.6,
     readMinS: 3,
   },

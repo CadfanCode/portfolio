@@ -72,6 +72,7 @@ export function PerfRecorder() {
       if (idleS.current < START_DELAY_S) return
     }
 
+    if (frames.current === 0 && box.current) box.current.textContent = 'perf: recording'
     const ms = delta * 1000
     const p = peak.current
     if (frames.current < CAPACITY) frameMs[frames.current] = ms

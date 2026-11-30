@@ -65,13 +65,14 @@ export function prepareYacht(root: Group): YachtParts {
       if (seen) return seen
       // The logo's material is shared with the hull panels, and only the sail's copy may drop vertex colours.
       const mat = kind === 'sail' ? m.clone() : m
+      const logo = m.name.toLowerCase().includes('logo') || mesh.name.toLowerCase().includes('logo')
       if (kind === 'sail') {
         ;(mat as Material & { vertexColors: boolean }).vertexColors = false
         // Each face of the sail is seen from its own side only; the mirrored tack relies on it.
         mat.side = FrontSide
-        ditherFade(mat, 'sail', patchSail)
+        ditherFade(mat, logo ? 'sail-logo' : 'sail', patchSail)
       } else {
-        ditherFade(mat, 'solid')
+        ditherFade(mat, logo ? 'logo' : 'solid')
       }
       // A blended decal still has to write depth, or the sky behind it paints over the logo.
       if (mat.transparent) mat.depthWrite = true

@@ -1,4 +1,4 @@
-// The yacht's two sailpasts: a half-minute arrival and a forty-second
+// The yacht's two sailpasts: a half-minute arrival and a just-under-a-minute
 // departure. Both are pure functions of the berth and the clock -- the berth
 // is chosen once from the aspect ratio, so a phone rotated mid-visit cannot
 // make the skipper jump (the caller keeps the berth it started with).
@@ -13,15 +13,17 @@ const deg = (d: number) => (d * Math.PI) / 180
 
 /**
  * The two berths, solved against the cockpit camera's resting view (eye
- * [0.34, 1.62, 3.15], a few degrees to port of dead ahead): the skipper's crown,
- * his speech bubble and both ends of the port-side logo sit inside the frame at
- * 16:9 and at 390x844, and the helm is 14 m (landscape) or 17 m (portrait) from
- * the eye. The bow points west-south-west so the port flank, which carries the
- * logo, is the one facing the visitor. In portrait the hull is foreshortened a
- * little more so it does not run off the narrow frame.
+ * [0.34, 1.62, 3.15], a few degrees to port of dead ahead). The visitor's own
+ * mast stands at about ndc.x -0.04 there and its sails hide everything to the
+ * right of it, so both berths sit well to the left: helm 14 m from the eye at
+ * bearing -17 degrees in landscape, 17 m at -12 degrees in portrait, with the
+ * crown, stern, bubble and both ends of the port-side logo clear of the mast.
+ * Landscape lies broadside, bow just south of west. Portrait is foreshortened,
+ * bow south-south-west, 38 degrees off the line of sight: broadside would be too
+ * long for a frame 20 degrees wide.
  */
-const LANDSCAPE: Berth = { x: -4.16, z: -9.24, theta: deg(120) }
-const PORTRAIT: Berth = { x: -2.74, z: -11.85, theta: deg(132) }
+const LANDSCAPE: Berth = { x: -6.45, z: -9.04, theta: deg(114) }
+const PORTRAIT: Berth = { x: -4.3, z: -10.74, theta: deg(158) }
 
 /** The berth for a viewport aspect: landscape from 1:1 upwards. */
 export function berthFor(aspect: number): Berth {
@@ -32,25 +34,35 @@ export function berthFor(aspect: number): Berth {
 const NEAR_SPEED = 3.6
 const NEAR_M = 61
 /** Open-water speed on the way in: brisker than a real yacht, far enough out that it cannot be judged. */
-const FAR_SPEED = 6.5
+const FAR_SPEED = 7.5
 const STOP_DECEL = 0.6
 const RAMP_DECEL = 0.5
 const START_ACCEL = 2
+/** Peak yaw rate, rad/s, of the swing through the tack. The continuity test allows 0.48. */
+const TACK_RATE = 0.42
+/** Acceleration while the bow swings: he is head to wind with no way on. */
+const CREEP_ACCEL = 0.12
 /** Acceleration from the near-berth ceiling up to the departure's open-water speed. */
-const PICKUP = 1.5
+const PICKUP = 0.3
 /** The arrival and departure clocks; `sampleArrival` and `sampleDeparture` clamp outside them. */
 const ARRIVAL_S = 35
-const DEPARTURE_S = 40
+const DEPARTURE_S = 55
 /** Compass bearing of the open-water leg of the departure, north-north-west up the channel. */
-const OPEN = 352
+const OPEN = 342
+/** Where the arrival starts: broad on the port bow of the near skerry, clear of it and of the big island. */
+const ARRIVE_FROM: Point = [-50, -145]
+/** Turn radius of the arrival's round-up, metres. */
+const ARRIVE_R = 11
+/** A point well inside the clear wedge of the view, 55 m out, that the departure steers through. */
+const DEPART_GATE: Point = [-15, -52]
 /** Distance from the berth over which heading is blended to the berth's own. */
 const SETTLE_M = 10
 /** He fades in over these distances from the visitor on the way in ... */
 const FADE_IN_FULL = 100
 const FADE_IN_FROM = 150
 /** ... and is watched much further on the way out before fading away. */
-const FADE_OUT_FROM = 190
-const FADE_OUT_GONE = 250
+const FADE_OUT_FROM = 150
+const FADE_OUT_GONE = 210
 
 /* -------------------------------------------------------------------------- */
 /*  Curve                                                                      */
@@ -191,20 +203,25 @@ function arrivalProfile(length: number): Profile {
  * Departure: away from rest, hold the near-berth ceiling out to 61 m, then pick
  * up to whatever open-water speed lets him be at the end of the track when the
  * clock runs out, and hold that. Peak speed rather than constant acceleration:
- * it keeps the final speed as low as the 250 m target allows.
+ * it keeps the final speed as low as the fade-out distance allows.
  */
-function departureProfile(length: number): Profile {
-  const up = NEAR_SPEED / START_ACCEL
-  const upDist = (NEAR_SPEED * up) / 2
-  const hold = (NEAR_M - upDist) / NEAR_SPEED
-  const tail = DEPARTURE_S - up - hold
+function departureProfile(length: number, pivotS: number): Profile {
+  // Creep while the bow swings round, then pick up to the ceiling.
+  const creep = pivotS
+  const creepSpeed = CREEP_ACCEL * creep
+  const tackM = 0.5 * CREEP_ACCEL * creep * creep
+  const up = (NEAR_SPEED - creepSpeed) / START_ACCEL
+  const upDist = ((NEAR_SPEED + creepSpeed) / 2) * up
+  const hold = (NEAR_M - tackM - upDist) / NEAR_SPEED
+  const tail = DEPARTURE_S - creep - up - hold
   const rest = length - NEAR_M
   // Solving rest = v * tail - (v - NEAR_SPEED)^2 / (2 * PICKUP) for the peak v.
   const k = PICKUP * tail + NEAR_SPEED
   const peak = k - Math.sqrt(Math.max(0, k * k - 2 * PICKUP * rest - NEAR_SPEED * NEAR_SPEED))
   const pick = (peak - NEAR_SPEED) / PICKUP
   const legs: Leg[] = []
-  appendLeg(legs, 0, START_ACCEL, up)
+  appendLeg(legs, 0, CREEP_ACCEL, creep)
+  appendLeg(legs, creepSpeed, START_ACCEL, up)
   appendLeg(legs, NEAR_SPEED, 0, hold)
   appendLeg(legs, NEAR_SPEED, PICKUP, pick)
   appendLeg(legs, peak, 0, tail - pick)
@@ -215,7 +232,8 @@ function departureProfile(length: number): Profile {
 /*  Authored routes                                                            */
 /* -------------------------------------------------------------------------- */
 
-type Rig = { track: Track; profile: Profile }
+/** `pivotS` is how long the departure takes to swing the bow onto the track; 0 for the arrival. */
+type Rig = { track: Track; profile: Profile; pivotS: number }
 
 const rigs = new Map<string, { arrival: Rig; departure: Rig }>()
 
@@ -223,44 +241,80 @@ const rigs = new Map<string, { arrival: Rig; departure: Rig }>()
 const bowCompass = (theta: number) => (((-theta * 180) / Math.PI) % 360 + 360) % 360
 
 /**
- * Down the channel between the near skerry and the big island on a reach, then
- * rounding up through the last 40 m so the wind is forward of the beam as he
- * comes to rest. Every point past the first is placed relative to the berth, so
- * the approach follows wherever the berth is.
+ * Points on a circle: from `from`, travelling on compass bearing `h0`, turning
+ * until the bearing is `h1`, clockwise (to starboard) if `dir` is 1 and
+ * anticlockwise if -1, at radius `r`. Returns the points after `from`, one every
+ * ~15 degrees, the last at `h1`.
  */
-function arrivalControl(b: Berth): Point[] {
-  const c = bowCompass(b.theta)
-  const back = (dist: number, bearing: number): Point => {
-    const [dx, dz] = compass(bearing)
-    return [b.x - dx * dist, b.z - dz * dist]
+function turn(from: Point, h0: number, h1: number, r: number, dir: 1 | -1): Point[] {
+  const [nx, nz] = compass(h0 + 90 * dir)
+  const cx = from[0] + nx * r
+  const cz = from[1] + nz * r
+  const sweep = (((dir * (h1 - h0)) % 360) + 360) % 360
+  const n = Math.max(1, Math.ceil(sweep / 15))
+  const out: Point[] = []
+  for (let i = 1; i <= n; i++) {
+    const [ex, ez] = compass(h0 + dir * ((sweep * i) / n + 90))
+    out.push([cx - ex * r, cz - ez * r])
   }
-  return [[12, -152], [10, -105], back(60, c - 55), back(36, c - 45), back(15, c - 25), back(5, c - 8), [b.x, b.z]]
+  return out
 }
 
 /**
- * Off the berth on the starboard tack: a few metres on his berthing heading,
- * a tight turn to starboard through the wind (the only time the bow is allowed
- * to point into it), then a long leg north-north-west up the open channel.
+ * Down the open water west of the near skerry on a broad reach with the wind
+ * well abaft the beam, then a turn to starboard onto the berth's own heading,
+ * which rounds him up into the wind as he comes to rest. Every point after the
+ * first is placed from the berth, so the approach follows wherever it is.
+ *
+ * The turn is as wide as it is for a reason: it swings the track east of the
+ * berth by about `ARRIVE_R`, and the visitor's own sails hide everything right
+ * of about -6 degrees from the eye, so a wider turn would be done out of sight.
  */
-function departureControl(b: Berth): Point[] {
+function arrivalControl(b: Berth): Point[] {
   const c = bowCompass(b.theta)
-  const pts: Point[] = [[b.x, b.z]]
-  const go = (len: number, bearing: number) => {
-    const [dx, dz] = compass(bearing)
-    const [x, z] = pts[pts.length - 1]
-    pts.push([x + dx * len, z + dz * len])
+  const [rx, rz] = compass(c + 90)
+  const centre: Point = [b.x + rx * ARRIVE_R, b.z + rz * ARRIVE_R]
+  // The straight run must leave the start on the bearing the turn begins on, and
+  // where the turn begins depends on that bearing, so settle it by iteration.
+  let heading = (Math.atan2(b.x - ARRIVE_FROM[0], -(b.z - ARRIVE_FROM[1])) * 180) / Math.PI
+  let start: Point = ARRIVE_FROM
+  for (let i = 0; i < 8; i++) {
+    const [sx, sz] = compass(heading + 90)
+    start = [centre[0] - sx * ARRIVE_R, centre[1] - sz * ARRIVE_R]
+    heading = (Math.atan2(start[0] - ARRIVE_FROM[0], -(start[1] - ARRIVE_FROM[1])) * 180) / Math.PI
   }
-  // The turn is spread over `OPEN` so its rate is set by how far round he has
-  // to go; the long legs after it are absolute, so both berths leave on the
-  // same line and neither can drift towards the near skerry.
-  const sweep = wrap(deg(OPEN) - deg(c))
-  const steps = [0, 0.17, 0.38, 0.6, 0.82, 0.95]
-  const lens = [4, 6, 6, 6, 6, 6]
-  steps.forEach((f, i) => go(lens[i], c + (sweep * f * 180) / Math.PI))
+  const mid: Point = [(ARRIVE_FROM[0] + start[0]) / 2, (ARRIVE_FROM[1] + start[1]) / 2]
+  return [ARRIVE_FROM, mid, start, ...turn(start, heading, c, ARRIVE_R, 1).slice(0, -1), [b.x, b.z]]
+}
+
+/**
+ * Off the berth on the starboard tack. He does not sail round a tight circle:
+ * that swings him west, out of the narrow wedge of view the visitor's own sails
+ * leave clear. He swings the bow through the wind where he lies, barely moving,
+ * with the track already running straight for the gate, a point well inside the
+ * wedge 55 m out; the heading catches up with the track over `pivotS` seconds,
+ * which is the whole of the tack. Then a long leg north-north-west.
+ */
+function departureControl(b: Berth): { points: Point[]; pivotS: number } {
+  const pts: Point[] = [[b.x, b.z], DEPART_GATE]
+  const go = (len: number, bearing: number) => {
+    const [ux, uz] = compass(bearing)
+    const [x, z] = pts[pts.length - 1]
+    pts.push([x + ux * len, z + uz * len])
+  }
   go(40, OPEN)
-  go(80, OPEN + 1)
-  go(105, OPEN + 2)
-  return pts
+  go(80, OPEN)
+  // The last leg ends just past the point he has fully faded, no further: the
+  // clock then has the least ground to make up, which keeps his peak speed down.
+  const [ux, uz] = compass(OPEN)
+  const [ex, ez] = pts[pts.length - 1]
+  const b2 = ex * ux + ez * uz
+  go(-b2 + Math.sqrt(b2 * b2 - (ex * ex + ez * ez) + (FADE_OUT_GONE + 1) ** 2), OPEN)
+  const out = Math.atan2(DEPART_GATE[0] - b.x, -(DEPART_GATE[1] - b.z))
+  // A smoothstep's steepest slope is 1.5 times its mean, so the swing takes
+  // 1.5 * angle / rate to keep its peak yaw rate at `TACK_RATE`.
+  const swing = Math.abs(wrap(-out - b.theta))
+  return { points: pts, pivotS: (1.5 * swing) / TACK_RATE }
 }
 
 function rigsFor(berth: Berth) {
@@ -268,10 +322,15 @@ function rigsFor(berth: Berth) {
   let pair = rigs.get(key)
   if (!pair) {
     const arrivalTrack = buildTrack(arrivalControl(berth), berth.theta)
-    const departureTrack = buildTrack(departureControl(berth), berth.theta)
+    const departure = departureControl(berth)
+    const departureTrack = buildTrack(departure.points, berth.theta)
     pair = {
-      arrival: { track: arrivalTrack, profile: arrivalProfile(arrivalTrack.length) },
-      departure: { track: departureTrack, profile: departureProfile(departureTrack.length) },
+      arrival: { track: arrivalTrack, profile: arrivalProfile(arrivalTrack.length), pivotS: 0 },
+      departure: {
+        track: departureTrack,
+        profile: departureProfile(departureTrack.length, departure.pivotS),
+        pivotS: departure.pivotS,
+      },
     }
     rigs.set(key, pair)
   }
@@ -304,10 +363,10 @@ function sampleRig(rig: Rig, berth: Berth, t: number, fromEnd: boolean, out: Pat
   out.x = atStart ? track.xs[0] : atEnd ? track.xs[j] : track.xs[i] + (track.xs[j] - track.xs[i]) * u
   out.z = atStart ? track.zs[0] : atEnd ? track.zs[j] : track.zs[i] + (track.zs[j] - track.zs[i]) * u
   const tangent = track.head[i] + (track.head[j] - track.head[i]) * u
-  // Settling onto the berth's own heading over the last (or first) 10 m is what
-  // makes the two sailpasts meet exactly, and what rounds him up at the end.
-  const toBerth = fromEnd ? track.length - s : s
-  const w = 1 - smoothstep(0, SETTLE_M, toBerth)
+  // Arriving, the heading settles onto the berth's own over the last 10 m, which
+  // is what rounds him up. Leaving, it swings off it over `pivotS` seconds of
+  // the clock rather than of the track, so he can turn without travelling.
+  const w = fromEnd ? 1 - smoothstep(0, SETTLE_M, track.length - s) : 1 - smoothstep(0, rig.pivotS, t)
   out.theta = w >= 1 ? berth.theta : tangent + w * wrap(berth.theta - tangent)
   out.speed = scratch[1]
   const away = Math.hypot(out.x, out.z)
@@ -323,7 +382,7 @@ export function sampleArrival(berth: Berth, t: number, out: PathSample): PathSam
   return sampleRig(rigsFor(berth).arrival, berth, Math.min(t, ARRIVAL_S), true, out)
 }
 
-/** Where the yacht is `t` seconds into the departure (0..40); see `sampleArrival`. */
+/** Where the yacht is `t` seconds into the departure (0..55); see `sampleArrival`. */
 export function sampleDeparture(berth: Berth, t: number, out: PathSample): PathSample {
   return sampleRig(rigsFor(berth).departure, berth, t, false, out)
 }
