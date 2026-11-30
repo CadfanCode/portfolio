@@ -10,6 +10,7 @@ import { berthFor, sampleArrival, sampleDeparture } from './path'
 import type { PathSample } from './path'
 import { SkipperBubble } from './SkipperBubble'
 import { getLiveSkipper, useSkipperStore } from './useSkipperStore'
+import { useSkipperVoice } from './useSkipperVoice'
 
 /**
  * Gains on the raw wave slopes, matching `Traffic.tsx` and `PortfolioWorld.tsx`
@@ -48,6 +49,7 @@ export default function SkipperScene() {
   const group = useRef<Group>(null)
   const material = useRef<MeshStandardMaterial>(null)
   const send = useSkipperStore((s) => s.send)
+  useSkipperVoice()
   // Fixed at load: a phone rotated mid-visit must not make him jump (see `path.ts`).
   const [berth] = useState(() => berthFor(window.innerWidth / window.innerHeight))
 

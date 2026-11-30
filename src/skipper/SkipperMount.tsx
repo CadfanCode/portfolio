@@ -8,7 +8,8 @@ import { weatherOk } from './machine'
 import type { Tick } from './machine'
 import { SkipperErrorBoundary } from './SkipperErrorBoundary'
 import { makeSession } from './session'
-import { useSkipperStore } from './useSkipperStore'
+import { speechSeconds } from './voiceState'
+import { getSpeechS, useSkipperStore } from './useSkipperStore'
 
 // Lazy so that neither the yacht, its path nor the recorder is fetched before
 // they are needed. `path.ts` is reached only through `SkipperScene`, which is
@@ -65,11 +66,9 @@ function Running({ force }: { force: boolean }) {
   const line = useSkipperStore((s) => s.line)
   const send = useSkipperStore((s) => s.send)
 
-  // Reading time of the line; Task 10 replaces this with the clip's own length when it has one.
-  const speechS = useMemo(() => {
-    const words = lineText(line, SKIPPER.locale).trim().split(/\s+/).length
-    return Math.max(SKIPPER.timings.readMinS, words / SKIPPER.timings.readWordsPerS)
-  }, [line])
+  // Reading time of the line. The lazy voice code overrides it with the clip's own
+  // length once decoded (`setSpeechS`), which is read per frame below.
+  const speechS = useMemo(() => speechSeconds(lineText(line, SKIPPER.locale), null, SKIPPER.timings), [line])
 
   const clock = useRef(0)
   const weather = useRef(force)
@@ -112,7 +111,7 @@ function Running({ force }: { force: boolean }) {
       s.intro === 'done' && s.scene === 'cockpit' && !s.isTransitioning && s.focus === null && s.activeExhibitId === null
     tick.atOcean = s.scene === 'ocean' && s.intro === 'done'
     tick.weatherOk = weather.current
-    tick.speechS = speechS
+    tick.speechS = getSpeechS() ?? speechS
     send(tick)
   })
 

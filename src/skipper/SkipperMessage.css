@@ -82,3 +82,28 @@
   outline: 3px solid #0b4c76;
   outline-offset: 2px;
 }
+
+/* Same family as the link: ink outline, brand yellow when hovered. 44 px square. */
+.skipper-message__speaker {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+
+  color: #0b1b2b;
+  background: #fff;
+  border: 2px solid #0b1b2b;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.skipper-message__speaker:hover {
+  background: #f5c21e;
+}
+
+.skipper-message__speaker:focus-visible {
+  outline: 3px solid #0b4c76;
+  outline-offset: 2px;
+}

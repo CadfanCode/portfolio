@@ -6,6 +6,7 @@ import { SKIPPER, lineText } from './config'
 import { clampBubble } from './clampBubble'
 import { bubbleVisible } from './machine'
 import { SkipperMessage } from './SkipperMessage'
+import { SkipperSpeaker } from './SkipperSpeaker'
 import { useCockpitIdle } from './useCockpitIdle'
 import { useSkipperStore } from './useSkipperStore'
 import './SkipperBubble.css'
@@ -98,6 +99,7 @@ function Balloon() {
           link={SKIPPER.link}
           onLink={() => send({ type: 'link' })}
           onClose={() => send({ type: 'close' })}
+          speakerButton={<SkipperSpeaker />}
         />
       </div>
     </Html>
