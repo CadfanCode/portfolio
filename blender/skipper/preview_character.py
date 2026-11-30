@@ -7,9 +7,9 @@ Render the skipper at the helm of the yacht, from where the visitor stands.
 It opens `blender/skipper-character.blend` (the hi build, with its clips), appends
 the yacht from `blender/skipper-yacht.blend`, stands him on the sole and renders
 contact sheets into `blender/renders/skipper/character/`: each clip at four times
-from the visitor's own bearing and distance, a close-up turnaround, and a thumbnail
-at the size he really is on screen (about 150 px tall), which is the only scale at
-which a pose can be judged honestly. The visitor's position is the one in
+from the visitor's own bearing and distance, a turnaround with the whole figure in
+frame, a face close-up, and a thumbnail at the size he really is on screen (about
+115 px tall), which is the only scale at which a pose can be judged honestly. The visitor's position is the one in
 `character_params.py`, the first (landscape) berth.
 """
 
@@ -151,34 +151,63 @@ def main() -> int:
             paths.append(p)
         sheet(paths, os.path.join(out, f"{clip}.png"))
         print(f"[character preview] wrote {clip}.png")
-    # A turnaround in the steering pose, close.
+    # A turnaround in the steering pose. The whole figure has to fit: 1.8 m tall in a
+    # 650 px frame, so a 50 mm lens at 3.6 m, aimed at his middle.
     rig.animation_data.action = bpy.data.actions["steer_idle"]
     scene.frame_set(1)
     paths = []
-    for k, ang in enumerate((0, 90, 180, 270)):
+    for k, ang in enumerate((0, 90, 145, 270)):
         a = radians(ang)
-        loc = (FEET[0] + 2.4 * sin(a), FEET[1] - 2.4 * cos(a), FEET[2] + 1.3)
+        loc = (FEET[0] + 3.6 * sin(a), FEET[1] - 3.6 * cos(a), FEET[2] + 1.0)
         p = os.path.join(out, f"_turn_{k}.png")
-        shoot(p, loc, (FEET[0], FEET[1], FEET[2] + 1.0), 70, (500, 650))
+        shoot(p, loc, (FEET[0], FEET[1], FEET[2] + 0.92), 50, (500, 650))
         paths.append(p)
     sheet(paths, os.path.join(out, "turnaround.png"))
-    # The real size: about 150 px tall, cropped to the figure.
-    scene.frame_set(1)
-    p = os.path.join(out, "_thumb.png")
-    shoot(p, eye, aim, 35, (1600, 900))
-    im = bpy.data.images.load(p)
-    w, h = im.size
-    a = np.empty(w * h * 4, np.float32)
-    im.pixels.foreach_get(a)
-    a = a.reshape(h, w, 4)
-    cy, cx = h // 2, w // 2
-    crop = np.ascontiguousarray(a[cy - 120:cy + 120, cx - 120:cx + 120])
-    t = bpy.data.images.new("thumb", 240, 240)
-    t.pixels.foreach_set(crop.ravel())
-    t.filepath_raw = os.path.join(out, "thumb_150px.png")
-    t.file_format = "PNG"
-    t.save()
-    os.remove(p)
+    # The face: front, then three-quarters from his left and from the visitor's side,
+    # and the wave's face as the visitor sees it. 0.8 m away, 85 mm lens.
+    head = rig.matrix_world @ rig.pose.bones["head"].tail
+    face = (head.x, head.y, head.z - 0.095)
+    paths = []
+    for k, (clip, frac, ang) in enumerate((("steer_idle", 0.0, 0), ("steer_idle", 0.0, 35),
+                                           ("steer_idle", 0.0, -35),
+                                           ("wave", 0.35, 70))):
+        rig.animation_data.action = bpy.data.actions[clip]
+        scene.frame_set(1 + round(frac * C.CLIPS[clip] * C.FPS))
+        if clip == "wave":
+            head = rig.matrix_world @ rig.pose.bones["head"].tail
+            face = (head.x, head.y, head.z - 0.095)
+        a = radians(ang)
+        loc = (face[0] - 0.8 * sin(a), face[1] + 0.8 * cos(a), face[2] + 0.04)
+        p = os.path.join(out, f"_face_{k}.png")
+        shoot(p, loc, face, 85, (500, 500))
+        paths.append(p)
+    sheet(paths, os.path.join(out, "face.png"))
+    # The real size: he is about 115 px tall on a phone. Cropped to the figure, in
+    # the steering pose and in each gesture at its extreme.
+    paths = []
+    for clip, frac in (("steer_idle", 0.0), ("wave", 0.35), ("shrug", 0.46),
+                       ("salute", 0.5)):
+        rig.animation_data.action = bpy.data.actions[clip]
+        scene.frame_set(1 + round(frac * C.CLIPS[clip] * C.FPS))
+        p = os.path.join(out, f"_thumb_{clip}.png")
+        shoot(p, eye, aim, 44, (1600, 900))
+        im = bpy.data.images.load(p)
+        w, h = im.size
+        a = np.empty(w * h * 4, np.float32)
+        im.pixels.foreach_get(a)
+        a = a.reshape(h, w, 4)
+        cy, cx = h // 2, w // 2
+        crop = np.ascontiguousarray(a[cy - 120:cy + 120, cx - 120:cx + 120])
+        t = bpy.data.images.new(f"thumb_{clip}", 240, 240)
+        t.pixels.foreach_set(crop.ravel())
+        q = os.path.join(out, f"_t_{clip}.png")
+        t.filepath_raw = q
+        t.file_format = "PNG"
+        t.save()
+        bpy.data.images.remove(im)
+        os.remove(p)
+        paths.append(q)
+    sheet(paths, os.path.join(out, "thumb_115px.png"))
     return 0
 
 

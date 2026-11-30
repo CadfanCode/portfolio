@@ -86,17 +86,23 @@ BOOT_TOP_Z = 0.31  # FITTED: sea boots, mid-calf; the trouser hem hangs over thi
 SOLE = 0.010  # FITTED: boot sole thickness; the whole body is lifted by this.
 
 # Folds in the cloth: amplitude and wavelength near each joint, metres.
-FOLD_AMPLITUDE = 0.0055  # FITTED
-FOLD_WAVELENGTH = 0.055  # FITTED
-FOLD_REACH = 0.11  # FITTED: how far from a joint the folds extend.
+# Large and few: a crease or two at each elbow and the waist, not a ribbed sleeve. The
+# first pass used a 55 mm wavelength and painted it at half that, which read as tyres.
+FOLD_AMPLITUDE = 0.0090  # FITTED
+FOLD_WAVELENGTH = 0.130  # FITTED
+FOLD_REACH = 0.085  # FITTED: how far from a joint the folds extend.
+FOLD_SHADE = 0.055  # FITTED: how much the painted shading darkens a fold's trough.
 
 # Cap, beard and hair: heights are relative to the eye line (landmarks from the mesh).
-CAP_FRONT_ABOVE_EYE = 0.052  # FITTED: cap's front edge, above the eyes.
-CAP_SIDE_ABOVE_EYE = 0.041  # FITTED: ... over the ears.
+CAP_FRONT_ABOVE_EYE = 0.043  # FITTED: cap's front edge, above the eyes: low on the brow.
+CAP_SIDE_ABOVE_EYE = 0.036  # FITTED: ... over the ears.
 CAP_BACK_ABOVE_EYE = 0.004  # FITTED: ... at the nape.
 CAP_THICK = 0.011  # FITTED
-BRIM_LENGTH = 0.052  # FITTED: short fisherman's brim.
-BRIM_DROP = 0.014  # FITTED: the brim tips down.
+BRIM_LENGTH = 0.040  # FITTED: short fisherman's brim.
+BRIM_DROP = 0.012  # FITTED: the brim tips down.
+CAP_BAND = 0.020  # FITTED: height of the darker hat band above the cap's edge.
+BADGE_RADIUS = 0.0105  # FITTED: the little yellow dot on the cap's front.
+BADGE_ABOVE_EDGE = 0.034  # FITTED: its height above the cap's front edge.
 BRIM_SPAN = 0.62  # FITTED: fraction of the cap's rim, centred on the front, with a brim.
 BEARD_TOP_BELOW_EYE = 0.046  # FITTED: beard reaches up the cheeks to here.
 BEARD_THICK = 0.011  # FITTED
@@ -105,15 +111,29 @@ MOUSTACHE_THICK = 0.016  # FITTED
 MOUTH_HALF_WIDTH = 0.028  # FITTED: the mouth is left open in the beard.
 MOUTH_HALF_HEIGHT = 0.011  # FITTED
 HAIR_THICK = 0.008  # FITTED
-EYE_RADIUS = 0.0135  # FITTED: the eyeball.
-EYE_SINK = 0.0015  # FITTED: the eye sits this far behind the line through its lids.
+# The eyes are painted, not modelled: the skin is a shell with no socket in it, so
+# a sphere behind it showed as a blue slit. These are in metres on the face.
+EYE_HALF_WIDTH = 0.0148  # FITTED: the almond of white, corner to corner.
+EYE_HALF_HEIGHT = 0.0064  # FITTED: ... and from lid to lid.
+IRIS_RADIUS = 0.0056  # FITTED
+PUPIL_RADIUS = 0.0026  # FITTED
+BROW_ABOVE_EYE = 0.0235  # FITTED: eyebrow's centre line above the eye's centre.
+BROW_HALF_THICK = 0.0065  # FITTED
+
+# The visitor's shrug and salute, which have to be big enough to read at 115 px.
+SHRUG_SHOULDER_RISE = 0.08  # SPEC (brief): shoulders go up 8 cm.
+SHRUG_DEGREES = 32.0  # FITTED: clavicle swing that lifts the shoulder joint 8 cm.
+SALUTE_BRIM = (0.085, 0.090, 1.700)  # FITTED: the cap's right front edge, in the rest
+# pose and the character's frame; the salute carries it along with the head's turn.
+FINGER_REACH = 0.19  # FITTED: wrist to fingertip, measured on the hi skeleton.
 
 # Colours: the brief's brand hexes, and the rest chosen by eye.
 JACKET = "#F5C21E"  # SPEC (brief)
 CAP = "#0B4C76"  # SPEC (brief)
 TROUSERS = "#0B1B2B"  # SPEC (brief)
 BEARD = "#E6E3DB"  # FITTED: grey-white.
-SKIN = "#C98770"  # FITTED: weathered, ruddy.
+SKIN = "#DDB490"  # FITTED: light tan, weathered; the nose and cheeks are painted ruddier.
+BADGE = "#F5C21E"  # SPEC (brief): the flag yellow, as the jacket.
 BOOTS = "#14181C"  # FITTED
 SOLE_COLOUR = "#D9D4C8"  # FITTED
 

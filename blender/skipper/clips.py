@@ -209,6 +209,8 @@ class Params:
         self.shrug = 0.0  # 0..1, shoulders up
         self.wheel = 0.0  # wheel turned, radians
         self.hand = {"l": None, "r": None}  # (wrist, d, p, pole), or None for grip
+        self.brim = 0.0  # 0..1, the right hand going to the cap's brim (salute)
+        self.brim_aim = None  # (finger direction, palm normal, elbow pole) there
         self.curl = {"l": 1.1, "r": 1.1}
         self.thumb = {"l": 0.6, "r": 0.6}
 
@@ -245,11 +247,21 @@ def pose_at(skel: Skeleton, axes: dict, prm: Params) -> dict:
               @ x(prm.head_pitch * 0.6 - prm.lean * 0.4) @ yv(prm.head_roll))
 
     for side, sgn in (("l", -1.0), ("r", 1.0)):
-        raise_ = Matrix.Rotation(radians(sgn * -14.0 * prm.shrug), 3, "Y")
+        raise_ = Matrix.Rotation(radians(-sgn * C.SHRUG_DEGREES * prm.shrug), 3, "Y")
         pose.turn(f"clavicle_{side}", raise_)
         target = prm.hand[side]
         if target is None:
             target = grip(side, prm.wheel)
+        if side == "r" and prm.brim > 0.0:
+            # The fingertips go to the cap's brim wherever the head has turned to, so
+            # the target is read off the posed head and not written down in advance.
+            bd, bp, bpole = prm.brim_aim
+            tip = pose.M["head"] @ (skel.rest["head"].inverted() @ Vector(C.SALUTE_BRIM))
+            w0, d0, p0, pole0 = target
+            a = prm.brim
+            d = d0.lerp(bd, a)
+            target = (w0.lerp(tip - bd.normalized() * C.FINGER_REACH, a), d,
+                      p0.lerp(bp, a), pole0.lerp(bpole, a))
         wrist, d, p, pole = target
         up, lo, hd = f"upperarm_{side}", f"lowerarm_{side}", f"hand_{side}"
         pose.two_bone(up, lo, wrist, pole)
@@ -296,63 +308,64 @@ def steer_idle(t: float) -> Params:
 
 
 def wave(t: float) -> Params:
-    T = C.CLIPS["wave"]
     base = steer_idle(0.0)
     p = base
     a = pulse(t, 0.0, 0.55, 1.95, 2.5)
+    open_ = pulse(t, 0.0, 0.30, 2.20, 2.5)  # the hand relaxes open before it rises
     p.turn = base.turn + (0.85 - base.turn) * a
     p.head_roll = 4.0 * a * sin(2 * pi * t / 0.625)
     p.head_pitch = -3.0 * a
     p.shift = Vector((0.0, 0.0, 0.01 * a * abs(sin(2 * pi * t / 0.625))))
-    p.curl["r"] = 1.1 * (1 - a) + 0.15 * a
-    p.thumb["r"] = 0.6 * (1 - a) + 0.1 * a
+    p.curl["r"] = 1.1 * (1 - open_) + 0.22 * open_
+    p.thumb["r"] = 0.6 * (1 - open_) + 0.25 * open_
     right, d0, p0, pole0 = grip("r", 0.0)
     sway = sin(2 * pi * t / 0.625)
     high = Vector((0.30 + 0.17 * sway, 0.12, 1.98 + 0.04 * abs(sway)))
     wrist = right.lerp(high, a)
     d = d0.lerp(Vector((0.1 * sway, 0.15, 1.0)), a)
-    pn = p0.lerp(Vector((0.0, -1.0, 0.0)), a)
+    # The palm faces the visitor, who is BEARING degrees to port of the bow.
+    b = radians(C.BEARING)
+    toward = Vector((-sin(b), cos(b), 0.12))
+    pn = p0.lerp(toward, a)
     pole = pole0.lerp(Vector((1.0, -0.2, 0.1)), a)
     p.hand["r"] = (wrist, d, pn, pole)
     return p
 
 
 def shrug(t: float) -> Params:
+    """Both shoulders up 8 cm, elbows and forearms out, palms up at chest height, the
+    head tilted, held for 0.8 s."""
     p = steer_idle(0.0)
-    a = pulse(t, 0.15, 0.75, 1.65, 2.35)
-    p.turn = 0.08 + (0.8 - 0.08) * pulse(t, 0.0, 0.7, 1.7, 2.5)
+    a = pulse(t, 0.25, 0.75, 1.55, 2.15)
+    p.turn = 0.08 + (0.8 - 0.08) * pulse(t, 0.0, 0.7, 1.6, 2.5)
     p.shrug = a
-    p.head_roll = -7.0 * a
-    p.head_pitch = 3.0 * a
-    p.chest_pitch = -2.0 * a
+    p.head_roll = -12.0 * a
+    p.head_pitch = 4.0 * a
+    p.chest_pitch = -3.0 * a
     for side, sgn in (("l", -1.0), ("r", 1.0)):
         wr, d0, p0, pole0 = grip(side, 0.0)
-        out = Vector((sgn * 0.52, 0.30, 1.12 + 0.05 * a))
-        d = d0.lerp(Vector((sgn * 0.5, 1.0, 0.1)), a)
-        pn = p0.lerp(Vector((0.0, 0.0, 1.0)), a)
-        pole = pole0.lerp(Vector((sgn * 1.0, -0.2, -0.6)), a)
+        out = Vector((sgn * 0.40, 0.34, 1.30))
+        d = d0.lerp(Vector((sgn * 0.35, 1.0, 0.15)), a)
+        pn = p0.lerp(Vector((-sgn * 0.15, 0.0, 1.0)), a)
+        pole = pole0.lerp(Vector((sgn * 1.0, -0.7, 0.15)), a)
         p.hand[side] = (wr.lerp(out, a), d, pn, pole)
-        p.curl[side] = 1.1 * (1 - a) + 0.35 * a
-        p.thumb[side] = 0.6 * (1 - a) + 0.1 * a
+        p.curl[side] = 1.1 * (1 - a) + 0.30 * a
+        p.thumb[side] = 0.6 * (1 - a) + 0.20 * a
     return p
 
 
 def salute(t: float) -> Params:
+    """Right fingertips to the cap's brim, the upper arm near horizontal, crisp: a
+    short, quick lift and a held pause."""
     p = steer_idle(0.0)
-    a = pulse(t, 0.0, 0.55, 1.85, 2.5)
-    hold = pulse(t, 0.55, 0.7, 1.7, 1.85)
+    a = pulse(t, 0.0, 0.45, 1.95, 2.5)
     p.turn = 0.08 + (0.9 - 0.08) * a
     p.head_pitch = -2.0 * a
-    p.curl["r"] = 1.1 * (1 - a) + 0.05 * a
+    p.curl["r"] = 1.1 * (1 - a) + 0.04 * a
     p.thumb["r"] = 0.6 * (1 - a) + 0.0 * a
-    right, d0, p0, pole0 = grip("r", 0.0)
-    brim = Vector((0.095, 0.12, 1.80))
-    d = d0.lerp(Vector((-0.55, 0.55, 0.45)), a)
-    pn = p0.lerp(Vector((0.25, 0.45, -0.85)), a)
-    wrist = right.lerp(brim - d.normalized() * 0.075, a)
-    wrist.z += 0.012 * hold
-    pole = pole0.lerp(Vector((1.0, 0.0, 0.25)), a)
-    p.hand["r"] = (wrist, d, pn, pole)
+    p.brim = a
+    p.brim_aim = (Vector((-0.80, 0.35, 0.25)), Vector((0.15, 0.35, -0.9)),
+                  Vector((1.0, -0.3, 0.3)))
     return p
 
 
@@ -440,6 +453,26 @@ def sample_clip(name: str, skel: Skeleton, axes: dict) -> dict:
             for b, (qs, ls) in out.items()}
 
 
+TRANSLATED = ("Root", "pelvis")  # the only bones that carry a translation track
+
+
+def make_linear(action) -> None:
+    """Force every key to linear interpolation.
+
+    The keys were thinned for linear interpolation, and the exporter turns anything
+    else into CUBICSPLINE samplers with tangents, which the Meshopt quaternion filter
+    then corrupts. Blender 5 keeps F-curves in layered actions, older ones on the
+    action itself, so both are walked."""
+    if hasattr(action, "fcurves"):
+        curves = list(action.fcurves)
+    else:
+        curves = [fc for layer in action.layers for strip in layer.strips
+                  for bag in strip.channelbags for fc in bag.fcurves]
+    for fc in curves:
+        for key in fc.keyframe_points:
+            key.interpolation = "LINEAR"
+
+
 def bake_clips(rig, fingers: bool) -> dict:
     """Author every clip and write it to the armature as an action of bone keys."""
     skel = Skeleton(rig)
@@ -487,11 +520,14 @@ def bake_clips(rig, fingers: bool) -> dict:
                 pb.rotation_quaternion = qs[i]
                 pb.keyframe_insert("rotation_quaternion", frame=i + 1, group=bone)
                 keys += 1
-            if np.abs(ls).max() > 1e-5:
+            # Only the hips travel; every other bone is a pure rotation, and a foot's
+            # sub-millimetre drift is not worth a track.
+            if bone in TRANSLATED and np.abs(ls).max() > 1e-5:
                 for i in thin(ls, C.KEY_TOLERANCE * 0.5):
                     pb.location = ls[i]
                     pb.keyframe_insert("location", frame=i + 1, group=bone)
                     keys += 1
+        make_linear(action)
         actions[name] = action
         stats[name] = keys
     bpy.ops.object.mode_set(mode="OBJECT")

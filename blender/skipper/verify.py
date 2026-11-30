@@ -44,6 +44,8 @@ from skipper import deck, export, fittings, hull, lod, rig, sails  # noqa: E402
 from skipper import yacht_params as P  # noqa: E402
 from skipper import NODE_NAMES as NODES  # noqa: E402
 
+LO_YACHT_DRAW_LIMIT = 7  # accepted by the arbiter: the lo yacht ships seven primitives
+SKIPPER_BYTES = {"hi": 450 * 1024, "lo": 200 * 1024}  # the skipper files' budgets
 SAIL_FACES = ["mainsail_port", "mainsail_stbd", "jib_port", "jib_stbd"]
 results: list[tuple[bool, str]] = []
 
@@ -486,9 +488,11 @@ def check_glb(path: str, detail) -> None:
             tris += doc["accessors"][p["indices"]]["count"] // 3
     budget = detail.triangle_budget
     check(tris <= budget, f"{tag} triangles {tris} (<= {budget})")
-    check(prims <= detail.draw_budget,
+    draws = max(detail.draw_budget, LO_YACHT_DRAW_LIMIT) if detail.name == "lo" \
+        else detail.draw_budget
+    check(prims <= draws,
           f"{tag} draw calls {prims}: one primitive each, in {len(doc['meshes'])} "
-          f"meshes (<= {detail.draw_budget})")
+          f"meshes (<= {draws})")
 
     images = doc.get("images", [])
     sizes = []
@@ -616,6 +620,29 @@ def check_character(project: str) -> None:
     check(yaw >= 0.6 * C.BEARING,
           f"wave: head turned {yaw:.0f} deg toward the visitor "
           f"(bearing {C.BEARING:.1f}; >= {0.6 * C.BEARING:.0f})")
+    rig_obj.animation_data.action = bpy.data.actions["steer_idle"]
+    scene.frame_set(1)
+    rest_z = {s: rig_obj.pose.bones[f"upperarm_{s}"].head.z for s in "lr"}
+    rig_obj.animation_data.action = bpy.data.actions["shrug"]
+    scene.frame_set(1 + round(1.15 * C.FPS))
+    rise = min(rig_obj.pose.bones[f"upperarm_{s}"].head.z - rest_z[s] for s in "lr")
+    check(rise >= C.SHRUG_SHOULDER_RISE - 0.005,
+          f"shrug: shoulders up {rise * 100:.1f} cm (>= {C.SHRUG_SHOULDER_RISE * 100:.0f})")
+    for s in "lr":
+        hz = rig_obj.pose.bones[f"hand_{s}"].head.z
+        check(1.15 <= hz <= 1.45, f"shrug: hand_{s} at chest height z {hz:.2f}")
+    rig_obj.animation_data.action = bpy.data.actions["salute"]
+    scene.frame_set(1 + round(1.2 * C.FPS))
+    up = rig_obj.pose.bones["upperarm_r"]
+    vec = up.tail - up.head
+    elev = degrees(atan2(vec.z, hypot(vec.x, vec.y)))
+    check(abs(elev) <= 40.0, f"salute: upper arm {elev:.0f} deg from horizontal (<= 40)")
+    head = rig_obj.pose.bones["head"]
+    brim = head.matrix @ (rig_obj.data.bones["head"].matrix_local.inverted()
+                          @ Vector(C.SALUTE_BRIM))
+    tipb = rig_obj.pose.bones["middle_03_r"].tail
+    check((tipb - brim).length <= 0.05,
+          f"salute: fingertip {(tipb - brim).length * 100:.1f} cm from the brim (<= 5)")
     rig_obj.animation_data.action = bpy.data.actions["talk"]
     moved = {fc.data_path.split('"')[1] for fc in
              bpy.data.actions["talk"].fcurves} if hasattr(
@@ -632,8 +659,8 @@ def check_character(project: str) -> None:
             continue
         size = os.path.getsize(path)
         sizes[detail.name] = size
-        check(size <= (600 if detail.name == "hi" else 200) * 1024,
-              f"{tag} {size / 1024:.0f} KB (<= {600 if detail.name == 'hi' else 200})")
+        limit = SKIPPER_BYTES[detail.name]
+        check(size <= limit, f"{tag} {size / 1024:.0f} KB (<= {limit // 1024})")
         doc = glb_doc(path)
         tris = prims = 0
         for m in doc["meshes"]:
@@ -653,6 +680,24 @@ def check_character(project: str) -> None:
         check(set(anims) == set(C.CLIPS), f"{tag} animations {sorted(anims)}")
         paths = {c["target"]["path"] for a in anims.values() for c in a["channels"]}
         check(paths <= {"rotation", "translation"}, f"{tag} animation tracks {paths}")
+        # Every sampler linear: the keys were thinned for it, and CUBICSPLINE tangents
+        # do not survive the Meshopt quaternion filter.
+        modes = {s["interpolation"] for a in anims.values() for s in a["samplers"]}
+        check(modes == {"LINEAR"}, f"{tag} sampler interpolation {sorted(modes)}")
+        moved = {}
+        for n, a in anims.items():
+            for c in a["channels"]:
+                moved.setdefault(c["target"]["path"], set()).add(
+                    (n, doc["nodes"][c["target"]["node"]]["name"]))
+        stray = sorted(b for n, b in moved.get("translation", ())
+                       if b not in ("Root", "pelvis"))
+        check(not stray, f"{tag} translation tracks only on Root/pelvis (stray: {stray})")
+        talk = sorted(b for n, b in moved.get("rotation", ()) if n == "talk")
+        talk_t = [b for n, b in moved.get("translation", ()) if n == "talk"]
+        check(talk == ["head", "neck_01", "spine_03"] and not talk_t,
+              f"{tag} talk tracks: rotation on {talk}, translation on {talk_t}")
+        counts = {n: len(a["channels"]) for n, a in anims.items()}
+        print(f"[verify] info  {tag} tracks per clip {counts}")
         durations = {}
         for n, a in anims.items():
             durations[n] = max(doc["accessors"][s["input"]]["max"][0]

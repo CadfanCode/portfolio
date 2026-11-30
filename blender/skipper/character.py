@@ -334,13 +334,8 @@ def build_shells(obj, rig, eyes, detail):
         return (co - h).dot(t - h) / (t - h).length_squared - C.CUFF_T
 
     def cap_line(co):
-        """Height of the cap's lower edge: low at the nape, high on the brow, and never
-        below the tops of the ears."""
-        t = min(1.0, max(0.0, (co.y - (head_y - 0.09)) / max(nose_y - (head_y - 0.09),
-                                                              1e-6)))
-        line = eye_z + C.CAP_BACK_ABOVE_EYE + (
-            C.CAP_FRONT_ABOVE_EYE - C.CAP_BACK_ABOVE_EYE) * t ** 1.3
-        return min(line, eye_z + C.CAP_SIDE_ABOVE_EYE + (0.02 if t > 0.7 else 0.0))
+        """Height of the cap's lower edge, shared with the painter (`bake.Landmarks`)."""
+        return float(lm.cap_edge(np.array(co)))
 
     # Cut every garment line first, then pick faces: each is wholly one side.
     n = cut(src, lambda p: p.z - C.HEM_Z, on(("pelvis", "spine_", "thigh_")))
@@ -466,7 +461,9 @@ def brim(sh, cap_faces, cap_cache, head_y, nose_y) -> None:
             pulled[sv.index] = v
         return pulled[sv.index]
 
-    inside = cap_faces[len(cap_faces) // 2].loops[0][sh.suv].uv.copy()
+    # The brim's texel is the crown's, the highest cap face: never the band or badge.
+    crown = max(cap_faces, key=lambda f: f.calc_center_median().z)
+    inside = crown.loops[0][sh.suv].uv.copy()
 
     def tag(face, uvs, pairs):
         # The brim's edge is a sliver in UV, so point it at the middle of the cap,
@@ -518,74 +515,7 @@ def brim(sh, cap_faces, cap_cache, head_y, nose_y) -> None:
 # ---------------------------------------------------------------------------
 
 
-def free_block(occupied: np.ndarray, size: int) -> tuple[int, int]:
-    """Top-left corner of an empty `size` square in a boolean occupancy map."""
-    n = occupied.shape[0]
-    c = np.cumsum(np.cumsum(occupied.astype(np.int32), 0), 1)
-    c = np.pad(c, ((1, 0), (1, 0)))
-    for y in range(0, n - size, 4):
-        for x in range(0, n - size, 4):
-            if c[y + size, x + size] - c[y, x + size] - c[y + size, x] + c[y, x] == 0:
-                return x, y
-    raise RuntimeError("no free block in the atlas for the eyes")
-
-
-def add_eyes(sh, eyes, head_group: int, detail, block, tex_size: int):
-    """Two eyeballs facing forward, polar rings round the pupil, UVs into `block`.
-
-    The UV's v carries the polar angle as a fraction, and the painter turns that into
-    pupil, iris and sclera, so the eye needs no texture of its own."""
-    out = sh.out
-    rings = detail.eye_segments // 2 + 1
-    segs = detail.eye_segments
-    bx, by = block
-    pad = 3
-    span = 24 - 2 * pad
-    polar_stops = np.linspace(0.0, 1.0, rings + 1)
-    # More rings near the pole, where the iris is: remap the fraction.
-    polar_stops = polar_stops ** 1.35
-    for side, centre in eyes.items():
-        grid = []
-        for ri, pf in enumerate(polar_stops):
-            row = []
-            theta = pf * pi
-            for si in range(segs):
-                phi = 2 * pi * si / segs
-                # Pole at +Y, the way the man faces.
-                co = Vector((sin(theta) * cos(phi), cos(theta), sin(theta) * sin(phi)))
-                co = centre + co * C.EYE_RADIUS + Vector((0, -C.EYE_SINK, 0))
-                if ri in (0, rings) and si > 0:
-                    row.append(row[0])
-                    continue
-                v = out.verts.new(co)
-                v[sh.odl][head_group] = 1.0
-                v[sh.orest] = co
-                row.append(v)
-            grid.append(row)
-        for ri in range(rings):
-            for si in range(segs):
-                a, b = grid[ri][si], grid[ri][(si + 1) % segs]
-                c, d = grid[ri + 1][(si + 1) % segs], grid[ri + 1][si]
-                quad = [a, d, c, b]
-                quad = [v for i, v in enumerate(quad) if v not in quad[:i]]
-                if len(quad) < 3:
-                    continue
-                try:
-                    f = out.faces.new(quad)
-                except ValueError:
-                    continue
-                f[sh.opart] = bake.EYE
-                f.smooth = True
-                for l in f.loops:
-                    ridx = next(i for i, row in enumerate(grid) if l.vert in row
-                                and i in (ri, ri + 1))
-                    pf = polar_stops[ridx]
-                    u = (bx + pad + span * 0.5) / tex_size
-                    v = (by + pad + span * pf) / tex_size
-                    l[sh.ouv].uv = (u, v)
-
-
-def triangles_of(bm, fake_eye: bool = True):
+def triangles_of(bm):
     """(uv[3,2], pos[3,3], part) per triangle, ready for `bake.raster`."""
     uv_layer = bm.loops.layers.uv.active
     part_layer = bm.faces.layers.int["part"]
@@ -595,12 +525,7 @@ def triangles_of(bm, fake_eye: bool = True):
         f = loops[0].face
         uv = np.array([l[uv_layer].uv[:] for l in loops])
         pid = f[part_layer]
-        if pid == bake.EYE:
-            # The painter reads the polar fraction from y.
-            pos = np.array([[0.0, l[uv_layer].uv[1], 0.0] for l in loops])
-            pos[:, 1] = [(u[1] * 1.0) for u in uv]
-        else:
-            pos = np.array([l.vert[rest][:] for l in loops])
+        pos = np.array([l.vert[rest][:] for l in loops])
         tris.append((uv, pos, pid))
     return tris
 
@@ -630,12 +555,6 @@ def build(detail) -> dict:
     sh, lm, joints = build_shells(obj, rig, eyes, detail)
 
     size = detail.texture
-    occ_tris = triangles_of(sh.out)
-    pos, part = bake.raster(occ_tris, size)
-    block = free_block(part >= 0, 24)
-    names = [g.name for g in obj.vertex_groups]
-    add_eyes(sh, eyes, names.index("head"), detail, block, size)
-
     tris = triangles_of(sh.out)
     pos, part = bake.raster(tris, size)
     pos, part = bake.dilate(pos, part)
