@@ -245,9 +245,15 @@ JIB_CLEW = (-0.80, 0.38, 2.15)  # FITTED: clew, sheeted out to port.
 FLAG_LENGTH = 0.50  # FITTED: the Swedish flag at the stern, 16:10 as the standard.
 FLAGSTAFF_X = 0.55  # FITTED: on the starboard quarter, clear of the backstay.
 SAIL_PANEL = 0.55  # FITTED: width of a cloth panel, between seams.
-SAIL_LOGO_WIDTH = 0.60  # SPEC (brief): logo is 60% of the chord on the main.
-SAIL_LOGO_CENTRE = 0.22  # SPEC (brief): logo centre, fraction of luff; under 40%.
-SAIL_LOGO_OFFSET = 0.005  # FITTED: decal stands this far off the cloth.
+SAIL_LOGO_WIDTH = 0.85  # SPEC (owner): main logo is 85% of the chord at its height.
+SAIL_LOGO_CENTRE = 0.25  # SPEC (owner): main logo centre, 22-28% up the luff, low
+# where the chord is widest; the verify gate is the same band, under 40%.
+SAIL_LOGO_MARGIN = 0.10  # FITTED: jib logo keeps this clear of luff, leech and foot.
+SAIL_LOGO_CENTRE_RANGE = (0.15, 0.50)  # FITTED: where up the jib the fit may look.
+LOGO_ASPECT_TOLERANCE = 0.03  # SPEC (owner): decal aspect within 3% of the PNG's.
+SAIL_LOGO_OFFSET = 0.008  # FITTED: decal stands this far off the cloth, clear of the
+# battens (4 mm) and of the chord sag between cloth vertices (3 mm on the lo grid).
+SAIL_LUFF_CLOSE = 0.02  # FITTED: the faces' gap closes to zero over this much chord.
 SAIL_FACE_GAP = 0.003  # FITTED: each face stands this far off the mid-surface.
 FLUTTER_POWER = 1.6  # FITTED: flutter weight grows toward the leech as u**1.6.
 
@@ -261,3 +267,4 @@ GLB_BUDGET_BYTES = int(1.2 * 1024 * 1024)  # SPEC: GLB total, desktop, with the 
 AO_RAYS = 32  # FITTED
 AO_DISTANCE = 1.6  # FITTED: occluders further away than this do not shade a vertex.
 AO_STRENGTH = 0.95  # FITTED
+

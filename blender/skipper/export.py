@@ -13,9 +13,80 @@ preloaded by absolute path with `RTLD_GLOBAL`. The app must register a
 import ctypes
 import os
 
+import bmesh
 import bpy
 
 MESHOPT_LIBRARY = "/app/blender/lib/libmeshoptimizer.so"
+
+# What the file ships, after `join_for_export`. The three groups are the three kinds
+# of thing the app treats differently: the wheel turns, the lid's material is swapped
+# for a depth-only one, the boom swings to the other side on a tack, and the sails
+# get a flutter shader; everything else is static
+# and shares a material, so it is one node per material.
+SEPARATE = ("mask_lid", "wheel", "boom")
+SAIL_FACES = ("mainsail_port", "mainsail_stbd", "jib_port", "jib_stbd")
+EXPORT_NODES = ["yacht_paint", "yacht_logo", "sails", "boom", "mask_lid", "wheel"]
+
+
+def _join(objs: list[bpy.types.Object], name: str) -> bpy.types.Object:
+    """Merge `objs` into one object named `name`, keeping every face's material.
+
+    `lib.mesh.join` is only for objects that have no materials yet; by export they
+    do, and a plain bmesh merge would leave every face on the first object's slots.
+    """
+    target = objs[0]
+    materials: list[bpy.types.Material] = []
+    bm = bmesh.new()
+    for obj in objs:
+        first = len(bm.faces)
+        bm.from_mesh(obj.data)
+        bm.faces.ensure_lookup_table()
+        remap = []
+        for mat in obj.data.materials:
+            if mat not in materials:
+                materials.append(mat)
+            remap.append(materials.index(mat))
+        for i in range(first, len(bm.faces)):
+            f = bm.faces[i]
+            f.material_index = remap[min(f.material_index, len(remap) - 1)]
+    target.data.clear_geometry()
+    bm.to_mesh(target.data)
+    bm.free()
+    # Clearing the slots resets every face's material index; keep them.
+    slots = [p.material_index for p in target.data.polygons]
+    target.data.materials.clear()
+    for mat in materials:
+        target.data.materials.append(mat)
+    target.data.polygons.foreach_set("material_index", slots)
+    colours = target.data.color_attributes
+    if "Col" in colours:
+        colours.active_color = colours["Col"]
+        colours.render_color_index = list(colours).index(colours["Col"])
+    for obj in objs[1:]:
+        bpy.data.objects.remove(obj, do_unlink=True)
+    target.name = target.data.name = name
+    return target
+
+
+def join_for_export(built: dict[str, bpy.types.Object]) -> list[bpy.types.Object]:
+    """Join the static meshes by material, so the file's primitive count is real.
+
+    glTF has one primitive per material per node, so the build's thirteen nodes made
+    seventeen primitives, and the budget's "draw calls" only held if the app merged
+    them on load. It is cheaper and safer to ship them merged: the hull, deck,
+    cockpit, rig and fittings are all the one white paint with baked colour, and
+    become `yacht_paint`; the two hull logo panels become `yacht_logo`; the four
+    sail faces become `sails` (cloth and decal, two primitives). The lid, the
+    wheel and the boom (with its vang and sheets) stay apart, for the reasons above. Run it after the .blend is saved and
+    verified: verify measures the parts, the app receives the whole.
+    """
+    paint = [built[n] for n in ("hull", "deck", "cockpit", "rig", "fittings")]
+    logos = [built["hull_logo_port"], built["hull_logo_stbd"]]
+    sails = [built[n] for n in SAIL_FACES]
+    return [
+        _join(paint, "yacht_paint"), _join(logos, "yacht_logo"),
+        _join(sails, "sails"), built["boom"], built["mask_lid"], built["wheel"],
+    ]
 
 
 def write_glb(objs: list[bpy.types.Object], path: str) -> int:
@@ -46,5 +117,41 @@ def write_glb(objs: list[bpy.types.Object], path: str) -> int:
         export_meshopt_compression_enable=True,
         # No normal maps on the yacht, so no tangents to carry.
         export_tangents=False,
+    )
+    return os.path.getsize(path)
+
+
+def write_character(objs: list[bpy.types.Object], path: str, quality: int) -> int:
+    """Export the skipper: a skinned mesh, its armature and every action.
+
+    Clips are written as the keys they were authored with (`clips.bake_clips`
+    thinned them), so nothing is resampled here: no force-sampling, which would add
+    a scale and a translation track to every bone, and no NLA. Meshopt compresses
+    the geometry and the animation accessors, WebP the one atlas texture.
+    """
+    ctypes.CDLL(MESHOPT_LIBRARY, mode=ctypes.RTLD_GLOBAL)
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in objs:
+        obj.select_set(True)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    bpy.ops.export_scene.gltf(
+        filepath=path,
+        export_format="GLB",
+        use_selection=True,
+        export_yup=True,
+        export_apply=False,
+        export_cameras=False,
+        export_lights=False,
+        export_skins=True,
+        export_def_bones=False,
+        export_animations=True,
+        export_animation_mode="ACTIONS",
+        export_force_sampling=False,
+        export_optimize_animation_size=True,
+        export_anim_single_armature=True,
+        export_tangents=False,
+        export_image_format="WEBP",
+        export_image_quality=quality,
+        export_meshopt_compression_enable=True,
     )
     return os.path.getsize(path)

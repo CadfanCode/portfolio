@@ -256,9 +256,18 @@ def _build_sheets(collection):
 
 
 def build(collection):
-    parts = _build_mast(collection) + _build_boom(collection)
+    """The mast and its wires as `rig`; everything that changes sides as `boom`.
+
+    On a tack the boom, the vang and the sheets go to the other side of the
+    centreline while the mast and the standing rigging stay put, so the app mirrors
+    one node (scale.x = -1) and leaves the other. Both are built in yacht space,
+    with their origin on the centreline.
+    """
+    parts = _build_mast(collection)
     parts += _build_spreaders(collection) + _build_standing(collection)
-    parts += _build_sheets(collection)
     rig = lib_mesh.join(parts, "rig")
     lib_mesh.shade_smooth(rig, sharp_above_degrees=50.0)
-    return {"rig": rig}
+    swing = _build_boom(collection) + _build_sheets(collection)
+    boom = lib_mesh.join(swing, "boom")
+    lib_mesh.shade_smooth(boom, sharp_above_degrees=50.0)
+    return {"rig": rig, "boom": boom}

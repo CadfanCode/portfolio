@@ -35,11 +35,19 @@ Built in Blender axes (+X starboard, +Y bow, +Z up), origin amidships at the
 waterline. The glTF exporter's Y-up conversion yields the app's frame: bow -Z,
 +X starboard, so a Blender point (x, y, z) is the glTF point (x, z, -y).
 
-Nodes: `hull` (with keel, rudder and bathing platform), `deck` (deck, toerail,
+Nodes in the .blend: `hull` (with keel, rudder and bathing platform), `deck` (deck, toerail,
 coachroof, hatches), `cockpit` (well, teak benches and sole, companionway
 bulkhead, pedestal), `mask_lid`, `hull_logo_port`, `hull_logo_stbd`,
-`mainsail_port`, `mainsail_stbd`, `jib_port`, `jib_stbd`, `rig`, `fittings`,
+`mainsail_port`, `mainsail_stbd`, `jib_port`, `jib_stbd`, `rig`, `boom`, `fittings`,
 `wheel`.
+
+Nodes in the GLBs, after `export.join_for_export` has joined the static meshes by
+material: `yacht_paint` (hull, deck, cockpit, rig, fittings), `yacht_logo` (the two
+hull panels), `sails` (all four faces; cloth and decal), `boom` (boom, vang, mainsheet,
+jib sheet: everything that changes sides on a tack, origin on the centreline so the
+app can mirror it with scale.x = -1), `mask_lid` and `wheel`. That is seven
+primitives. The hi file is inside its nine; the lo file is one over its six, because
+the boom has to be a node of its own (total with the skipper: eight, inside nine).
 
 ## The helm, for the character task
 
@@ -107,7 +115,11 @@ two primitives, slot 0 the cloth (a generated weave-and-seam tile, with a little
 emission so it glows against the sun) and slot 1 the logo decal, which shares the
 hull's logo material and image. Set for the wind on the starboard beam: the boom
 15 degrees out to port, the cloth full toward port, the leech twisted open aloft.
-The logo is 60% of the chord and centred 22% up the luff on both sails.
+The logo is a true rectangle (aspect 2631:408, horizontal baseline) laid out in the
+vertical chord plane and projected onto the cambered cloth, 85% of the chord at
+its height and centred 25% up the luff on the main, and the widest banner that clears
+the luff, leech, head and foot by 10 cm on the jib (`sails.logo_layout`). The two
+faces close to nothing at the luff so that they meet flush on the mast.
 
 COLOR_0 on a sail is data: the red channel is the flutter weight (0 at the luff and
 the head, 1 at mid-leech, `u**1.6 * sin(pi v)**0.8`), green and blue are 1, and no
@@ -151,3 +163,29 @@ does not offer either. The app's GLTFLoader needs a `MeshoptDecoder`.
 Ambient occlusion is per vertex, so large flat faces show soft gradients. There is
 no interior: the cockpit's `mask_lid` and the companionway's dark opening stand in
 for one. The sails are static; the flutter weight is for the app to animate.
+
+
+## The skipper
+
+`skipper-hi.glb` and `skipper-lo.glb`: one skinned mesh, one material, one atlas
+texture, MPFB's 53-bone `game_engine` skeleton (23 bones in lo, which has no fingers)
+and five clips baked to rotation keys: `steer_idle` (4 s, loop), `wave`, `shrug` and
+`salute` (2.5 s, each starting and ending on `steer_idle`'s first pose), and `talk`
+(3 s, loop, additive: it moves only `neck_01`, `head` and `spine_03`). The origin is
+on the deck under his feet, facing the bow; hi is 8.7k triangles, 419 KB; lo is 3.1k,
+193 KB.
+
+`body.py` is the only script that needs MPFB and is run by hand
+(`--python blender/skipper/body.py -- --project "$PWD"`); it writes
+`refs/body-base.glb`, which is committed, and `npm run model:build -- --target
+skipper` builds both the yacht and the skipper from that file without the add-on.
+`character.py` dresses him by copying the body's own faces outward as garments,
+`bake.py` paints the atlas from each texel's position, `clips.py` poses and bakes
+the clips with an analytic two-bone solver for the arms and legs, and
+`preview_character.py` renders contact sheets into `blender/renders/skipper/character/`.
+
+The visitor is at his port side and forward of abeam: from the berths in
+`character_params.py`, 83 degrees to port of the bow at the landscape berth and 49 at
+the portrait one, 71.7 degrees weighted two to one. In `wave`, `shrug` and `salute`
+he turns head and upper body that way, the neck and head most and the hips least, with
+his feet planted.

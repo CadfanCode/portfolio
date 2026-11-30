@@ -142,7 +142,7 @@ def jib() -> Sail:
         depth = P.SAIL_DRAFT_JIB * c.length * (1.0 - 0.3 * v)
         return luff(v) + c * u + normal(v) * (depth * _camber(u))
 
-    return Sail("jib", surface, normal, head.z - tack.z, P.SAIL_LOGO_CENTRE)
+    return Sail("jib", surface, normal, head.z - tack.z, None)
 
 
 # ---------------------------------------------------------------------------
@@ -217,7 +217,9 @@ def _face(sail: Sail, side: int, collection):
     off = side * (0.5 * P.SAIL_FACE_GAP)
 
     def position(u, v):
-        return sail.point(u, v) + sail.normal(v) * off
+        # The two faces stand a few millimetres apart, but they close up to nothing
+        # at the luff so that they meet flush on the mast and the forestay.
+        return sail.point(u, v) + sail.normal(v) * (off * min(1.0, u / P.SAIL_LUFF_CLOSE))
 
     cloth = _grid(f"_{sail.name}_cloth", collection, detail.sail_cols, detail.sail_rows,
                   position, _cloth_uv(sail), flutter_weight)
@@ -230,7 +232,7 @@ def _face(sail: Sail, side: int, collection):
             strip_off = off + side * 0.004
             parts.append(
                 _grid(
-                    f"_{sail.name}_batten", collection, 6, 1,
+                    f"_{sail.name}_batten", collection, 12, 1,
                     lambda a, b, vb=vb, dv=dv, u0=u0, so=strip_off: (
                         sail.point(u0 + a * (1.0 - u0), vb + (b - 0.5) * 2 * dv)
                         + sail.normal(vb) * so
@@ -244,42 +246,169 @@ def _face(sail: Sail, side: int, collection):
     return parts
 
 
-def logo_extent(sail: Sail) -> dict:
-    """Where the logo sits on a sail, in (u, v), from the SPEC fractions."""
-    vc = sail.logo_centre
-    width = P.SAIL_LOGO_WIDTH * sail.chord(vc)
-    height = width * P.LOGO_PIXELS[1] / P.LOGO_PIXELS[0]
-    half_v = 0.5 * height / sail.luff_height
-    u0 = 0.5 - 0.5 * P.SAIL_LOGO_WIDTH
+def _solve_z(sail: Sail, u: float, z: float) -> float:
+    """The v at which the sail's section at `u` is at height `z` (z rises with v)."""
+    lo, hi = 0.0, 1.0
+    for _ in range(40):
+        mid = 0.5 * (lo + hi)
+        if sail.point(u, mid).z < z:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def _outline(sail: Sail, n: int = 60) -> list:
+    """The sail's edge as (h, z) points, h running along the horizontal chord."""
+    h = _chord_dir(sail, 0.5)
+    o = sail.point(0.0, 0.0)
+    edges = [(0.0, i / n) for i in range(n + 1)]  # luff, up
+    edges += [(i / n, 1.0) for i in range(n + 1)]  # head
+    edges += [(1.0, 1.0 - i / n) for i in range(n + 1)]  # leech, down
+    edges += [(1.0 - i / n, 0.0) for i in range(n + 1)]  # foot, back to the tack
+    pts = []
+    for u, v in edges:
+        p = sail.point(u, v)
+        pts.append(((p - o).dot(h), p.z))
+    return pts
+
+
+def _chord_dir(sail: Sail, v: float) -> Vector:
+    """Horizontal unit vector along the chord, luff to leech: `Z x normal`."""
+    n = sail.normal(v)
+    return Vector((-n.y, n.x, 0.0)).normalized()
+
+
+def _span_at(outline: list, z: float):
+    """The (h_min, h_max) where the horizontal line at `z` crosses the outline."""
+    xs = []
+    for (h0, z0), (h1, z1) in zip(outline, outline[1:] + outline[:1]):
+        if (z0 <= z) != (z1 <= z):
+            xs.append(h0 + (h1 - h0) * (z - z0) / (z1 - z0))
+    return (min(xs), max(xs)) if len(xs) >= 2 else None
+
+
+def _fit(outline: list, zc: float):
+    """Widest logo centred at height `zc` that stays `SAIL_LOGO_MARGIN` inside.
+
+    Returns (width, h_centre) or None. Feasibility is monotone in the width, so
+    this bisects: a wider banner is taller, and both have to clear the luff, the
+    leech, the head and the foot along its whole height.
+    """
+    m = P.SAIL_LOGO_MARGIN
+    aspect = P.LOGO_PIXELS[1] / P.LOGO_PIXELS[0]
+
+    def room(w):
+        half = 0.5 * w * aspect + m
+        spans = [_span_at(outline, zc + half * k / 10.0) for k in range(-10, 11)]
+        if any(s is None for s in spans):
+            return None
+        lo = max(s[0] for s in spans) + m
+        hi = min(s[1] for s in spans) - m
+        return (lo, hi) if hi - lo >= w else None
+
+    if room(0.2) is None:
+        return None
+    lo_w, hi_w = 0.2, 8.0
+    for _ in range(40):
+        mid = 0.5 * (lo_w + hi_w)
+        if room(mid) is None:
+            hi_w = mid
+        else:
+            lo_w = mid
+    lo, hi = room(lo_w)
+    return lo_w, 0.5 * (lo + hi)
+
+
+def logo_layout(sail: Sail) -> dict:
+    """Where the logo sits on a sail: a rectangle in the vertical chord plane.
+
+    The sails' normals are horizontal, so the plane through a chord contains the
+    world vertical, and a rectangle with a horizontal baseline is simply `h` along
+    the chord and `z` up. The decal is laid out in those two coordinates and each
+    corner is then projected onto the cambered sail (`_project`), which is what
+    keeps the flag a true rectangle: laying it out in the sail's own (u, v) would
+    shear it, because the chord changes length up the sail and the boom end rises.
+    The mainsail takes `SAIL_LOGO_WIDTH` of its chord at the logo's centre; the jib
+    takes the widest banner that fits inside its edges (`_fit`).
+    """
+    aspect = P.LOGO_PIXELS[1] / P.LOGO_PIXELS[0]
+    o = sail.point(0.0, 0.0)
+    h = _chord_dir(sail, 0.5)
+    outline = _outline(sail)
+    if sail.logo_centre is not None:
+        vc = sail.logo_centre
+        zc = sail.z_foot + vc * sail.luff_height
+        width = P.SAIL_LOGO_WIDTH * sail.chord(vc)
+        lo, hi = _span_at(outline, zc)
+        hc = 0.5 * (lo + hi)
+    else:
+        best = None
+        lo_c, hi_c = P.SAIL_LOGO_CENTRE_RANGE
+        for k in range(61):
+            zc_try = sail.z_foot + (lo_c + (hi_c - lo_c) * k / 60) * sail.luff_height
+            fit = _fit(outline, zc_try)
+            if fit and (best is None or fit[0] > best[0]):
+                best = (fit[0], fit[1], zc_try)
+        width, hc, zc = best
     return {
-        "u0": u0, "u1": u0 + P.SAIL_LOGO_WIDTH, "v0": vc - half_v, "v1": vc + half_v,
-        "width": width, "height": height,
+        "origin": o, "h": h, "zc": zc, "hc": hc, "width": width,
+        "height": width * aspect, "centre_v": (zc - sail.z_foot) / sail.luff_height,
     }
+
+
+def _project(sail: Sail, o: Vector, h: Vector, h_target: float, z_target: float,
+             guess: tuple) -> tuple:
+    """(u, v) of the sail point whose chord coordinate and height are given."""
+
+    def f(u, v):
+        p = sail.point(u, v)
+        return (p - o).dot(h) - h_target, p.z - z_target
+
+    u, v = guess
+    for _ in range(12):
+        f0 = f(u, v)
+        e = 1e-5
+        fu = f(u + e, v)
+        fv = f(u, v + e)
+        a, b = (fu[0] - f0[0]) / e, (fv[0] - f0[0]) / e
+        c, d = (fu[1] - f0[1]) / e, (fv[1] - f0[1]) / e
+        det = a * d - b * c
+        if abs(det) < 1e-12:
+            break
+        u -= (d * f0[0] - b * f0[1]) / det
+        v -= (-c * f0[0] + a * f0[1]) / det
+    return u, v
 
 
 def _decal(sail: Sail, side: int, collection):
     """The logo on one face, UV 0-1, reading left to right as seen from that face."""
     detail = lod.current()
-    e = logo_extent(sail)
+    lay = logo_layout(sail)
     off = side * (0.5 * P.SAIL_FACE_GAP + P.SAIL_LOGO_OFFSET)
-    cols, rows = (24, 2) if detail.name == "hi" else (8, 1)
+    cols, rows = (24, 4) if detail.name == "hi" else (8, 2)
+    o, h = lay["origin"], lay["h"]
+    guess = (0.5, lay["centre_v"])
+    cache = {}
 
-    # Seen from port (side +1) the luff is on the left, so text runs luff -> leech;
-    # seen from starboard it runs leech -> luff.
-    def u_of(s):
-        span = e["u1"] - e["u0"]
-        return e["u0"] + s * span if side > 0 else e["u1"] - s * span
+    def at(s, t):
+        # Seen from port (side +1) the luff is on the left, so text runs luff ->
+        # leech; seen from starboard it runs leech -> luff.
+        s_h = s if side > 0 else 1.0 - s
+        key = (round(s, 6), round(t, 6))
+        if key not in cache:
+            cache[key] = _project(
+                sail, o, h, lay["hc"] + (s_h - 0.5) * lay["width"],
+                lay["zc"] + (t - 0.5) * lay["height"], guess)
+        u, v = cache[key]
+        return sail.point(u, v) + sail.normal(v) * off, u, v
 
-    def v_of(t):
-        return e["v0"] + t * (e["v1"] - e["v0"])
-
-    obj = _grid(
+    return _grid(
         f"_{sail.name}_logo", collection, cols, rows,
-        lambda s, t: sail.point(u_of(s), v_of(t)) + sail.normal(v_of(t)) * off,
+        lambda s, t: at(s, t)[0],
         lambda s, t: (s, t),
-        lambda s, t: flutter_weight(u_of(s), v_of(t)),
+        lambda s, t: flutter_weight(at(s, t)[1], at(s, t)[2]),
     )
-    return obj
 
 
 def build(collection) -> dict[str, bpy.types.Object]:

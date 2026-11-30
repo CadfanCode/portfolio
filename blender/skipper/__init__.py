@@ -13,7 +13,7 @@ from skipper import deck, fittings, hull, lod, materials, paint, rig, sails
 NODE_NAMES = [
     "hull", "deck", "cockpit", "mask_lid", "hull_logo_port", "hull_logo_stbd",
     "mainsail_port", "mainsail_stbd", "jib_port", "jib_stbd",
-    "rig", "fittings", "wheel",
+    "rig", "boom", "fittings", "wheel",
 ]
 
 
@@ -28,7 +28,7 @@ def build(collection: bpy.types.Collection) -> dict[str, bpy.types.Object]:
     solid = [built["hull"], built["deck"], built["cockpit"]]
     paint.bake(solid, occluders=solid)
     # Thin things get paint without occlusion; see `paint.bake`.
-    thin = [built["rig"], built["fittings"], built["wheel"]]
+    thin = [built["rig"], built["boom"], built["fittings"], built["wheel"]]
     paint.bake(thin, occluders=[], ao=False)
     materials.apply(built)
     return {name: built[name] for name in NODE_NAMES}
@@ -67,7 +67,9 @@ def build_target(project: str) -> int:
             bpy.ops.wm.save_as_mainfile(filepath=blend_path)
             print(f"[build] wrote     {blend_path}")
         glb_path = os.path.join(out_dir, f"yacht-{detail.name}.glb")
-        size = export.write_glb(list(built.values()), glb_path)
+        size = export.write_glb(export.join_for_export(built), glb_path)
         print(f"[build] wrote     {glb_path} ({size / 1024:.0f} KB)")
     lod.select(lod.HI)
-    return 0
+    from skipper import character
+
+    return character.build_target(project)

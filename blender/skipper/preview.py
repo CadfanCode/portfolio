@@ -41,6 +41,11 @@ VIEWS = {
     "berth": _berth(),
     "sails_full_port": ((-17.0, -2.0, 5.6), (0.0, -0.4, 6.0), 35, None, 1.1),
     "sails_full_stbd": ((17.0, -2.0, 5.6), (0.0, -0.4, 6.0), 35, None, 1.1),
+    # The logos up close, square on to each face: the sail's centre of logo, 7 m out.
+    "sail_main_port": ((-7.4, 0.15, 5.11), (-0.66, -0.86, 5.11), 50, None, 0.5),
+    "sail_main_stbd": ((6.1, -1.85, 5.11), (-0.66, -0.86, 5.11), 50, None, 0.5),
+    "sail_jib_port": ((-7.8, 3.5, 3.18), (-0.79, 2.13, 3.18), 50, None, 0.5),
+    "sail_jib_stbd": ((6.0, 0.9, 3.18), (-0.79, 2.13, 3.18), 50, None, 0.5),
     "broadside": ((-14.0, 0.0, 1.6), (0.0, 0.0, 1.1), 50, None, 0.5),
     "broadside_stbd": ((14.0, 0.0, 1.6), (0.0, 0.0, 1.1), 50, None, 0.5),
     "port_quarter": ((-8.5, -10.0, 3.0), (0.0, 0.0, 0.9), 45, None, 0.7),

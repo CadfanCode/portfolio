@@ -17,12 +17,14 @@ The logo panel is also compared against `dims.ts` as parsed from source, so the
 Blender numbers and the app's numbers cannot drift without this going red.
 
 The rig and sails add their own contract: the masthead is exactly 12.2 m; each
-sail face carries the logo unmirrored with its centre below 40% of the luff and
-about 60% of the chord wide; the flutter weight in COLOR_0.r runs 0 to 1, is zero
+sail face carries the logo unmirrored, a true rectangle (aspect within 3% of the
+PNG's, square corners, horizontal baseline), the mainsail's 85% of its chord with
+its centre 20-30% up the luff and the jib's as wide as fits; the flutter weight in COLOR_0.r runs 0 to 1, is zero
 on the luff and carries no ambient occlusion; the wheel's centre and axle are
 where the README says; and both GLBs are inside their budgets. A "draw call" here
-is a material after merging by material, counting the wheel on its own because it
-turns, and the mask lid, because the app swaps its material.
+is a primitive in the exported GLB, which the build has already joined by material
+(`export.join_for_export`), leaving the wheel and the mask lid apart because the app
+turns one and swaps the material of the other.
 """
 
 import json
@@ -30,14 +32,15 @@ import os
 import re
 import struct
 import sys
-from math import atan2, degrees, hypot
+from math import atan2, cos, degrees, hypot, sin
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import bpy  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
-from skipper import deck, fittings, hull, lod, rig  # noqa: E402
+from skipper import character_params as C  # noqa: E402
+from skipper import deck, export, fittings, hull, lod, rig, sails  # noqa: E402
 from skipper import yacht_params as P  # noqa: E402
 from skipper import NODE_NAMES as NODES  # noqa: E402
 
@@ -195,13 +198,15 @@ def main() -> int:
         f"largest texture {biggest} px (<= {P.TEXTURE_BUDGET})",
     )
 
-    for n in ("hull", "deck", "cockpit", "rig", "fittings", "wheel"):
+    for n in ("hull", "deck", "cockpit", "rig", "boom", "fittings", "wheel"):
         names = [a.name for a in objs[n].data.color_attributes]
         check("Col" in names, f"{n} carries baked colour/AO attribute ({names})")
 
     for detail in (lod.HI, lod.LO):
         check_glb(os.path.join(project, "src", "assets", "models", "skipper",
                                f"yacht-{detail.name}.glb"), detail)
+
+    check_character(project)
 
     failed = [t for ok, t in results if not ok]
     print(f"[verify] {len(results) - len(failed)}/{len(results)} checks passed")
@@ -283,6 +288,35 @@ def sail_split(obj):
     return cloth, decal
 
 
+def check_flag_shape(name, obj, decal) -> None:
+    """The logo is a true rectangle in the sail, not a sheared parallelogram."""
+    mesh = obj.data
+    uv = mesh.uv_layers.active.data
+    corner = {}
+    for p in decal:
+        for li in p.loop_indices:
+            key = (round(uv[li].uv[0]), round(uv[li].uv[1]))
+            if abs(uv[li].uv[0] - key[0]) < 1e-6 and abs(uv[li].uv[1] - key[1]) < 1e-6:
+                corner[key] = mesh.vertices[mesh.loops[li].vertex_index].co.copy()
+    if len(corner) < 4:
+        check(False, f"{name} logo has only {len(corner)} UV corners")
+        return
+    bottom = corner[(1, 0)] - corner[(0, 0)]
+    left = corner[(0, 1)] - corner[(0, 0)]
+    want = P.LOGO_PIXELS[0] / P.LOGO_PIXELS[1]
+    aspect = bottom.length / left.length
+    err = abs(aspect / want - 1.0)
+    check(err <= P.LOGO_ASPECT_TOLERANCE,
+          f"{name} logo aspect {aspect:.3f}, PNG {want:.3f} ({err:.1%}; "
+          f"<= {P.LOGO_ASPECT_TOLERANCE:.0%})")
+    cosine = abs(bottom.normalized().dot(left.normalized()))
+    top = corner[(1, 1)] - corner[(0, 1)]
+    tilt = abs(bottom.z) + abs(top.z)
+    check(cosine <= 0.035 and tilt <= 0.01,
+          f"{name} logo corners square to {degrees(atan2(cosine, 1)):.1f} deg, "
+          f"baseline rises {tilt * 1000:.1f} mm")
+
+
 def check_sails(objs) -> None:
     for name in SAIL_FACES:
         obj = objs[name]
@@ -306,20 +340,31 @@ def check_sails(objs) -> None:
         dz = [mesh.vertices[i].co.z for p in decal for i in p.vertices]
         centre = ((min(dz) + max(dz)) / 2 - z0) / (z1 - z0)
         pct = centre * 100
-        check(centre < 0.40, f"{name} logo centre at {pct:.0f}% of luff (< 40%)")
+        main = name.startswith("mainsail")
+        low, high = (0.20, 0.30) if main else (0.0, 0.40)
+        check(low <= centre < high,
+              f"{name} logo centre at {pct:.0f}% of luff ({low:.0%}..{high:.0%})")
 
-        # Width of the logo against the chord at its height.
+        # Width of the logo against the chord at its height, both along the logo's
+        # own baseline: the cloth's extent in that direction within a hand's breadth
+        # of the logo's centre height.
         pts = [mesh.vertices[i].co for p in decal for i in p.vertices]
-        logo_w = max(hypot(a.x - b.x, a.y - b.y) for a in pts[::7] for b in pts[::7])
         zc = (min(dz) + max(dz)) / 2
-        band = [mesh.vertices[i].co for p in cloth for i in p.vertices
-                if abs(mesh.vertices[i].co.z - zc) < 0.15]
-        chord = max(hypot(a.x - b.x, a.y - b.y) for a in band[::5] for b in band[::5])
+        lo_p = min(pts, key=lambda a: (a.x * 0))
+        far = max(pts, key=lambda a: hypot(a.x - lo_p.x, a.y - lo_p.y))
+        far0 = max(pts, key=lambda a: hypot(a.x - far.x, a.y - far.y))
+        logo_w = hypot(far0.x - far.x, far0.y - far.y)
+        model = sails.main_sail() if main else sails.jib()
+        span = sails._span_at(sails._outline(model), zc)
+        chord = span[1] - span[0]
         ratio = logo_w / chord
+        lo_r, hi_r = (0.80, 0.90) if main else (0.60, 0.95)
         check(
-            0.50 <= ratio <= 0.70,
-            f"{name} logo {logo_w:.2f} m of a {chord:.2f} m chord ({ratio * 100:.0f}%)",
+            lo_r <= ratio <= hi_r,
+            f"{name} logo {logo_w:.2f} m of a {chord:.2f} m chord ({ratio * 100:.0f}%"
+            f"; {lo_r:.0%}..{hi_r:.0%})",
         )
+        check_flag_shape(name, obj, decal)
 
         # Flutter weight.
         col = mesh.color_attributes["Col"].data
@@ -337,6 +382,15 @@ def check_sails(objs) -> None:
                 if abs(mesh.vertices[i].co.x) < 0.005]
         worst = max(luff, default=0.0)
         check(worst <= 0.01, f"{name} luff flutter weight {worst:.3f} (0)")
+
+    # Both faces of a sail close up at the luff and meet flush there.
+    for sail in ("mainsail", "jib"):
+        luffs = []
+        for face in ("port", "stbd"):
+            m = objs[f"{sail}_{face}"].data
+            luffs.append([v.co.copy() for v in m.vertices if abs(v.co.x) < 1e-4])
+        worst = max(min((a - b).length for b in luffs[1]) for a in luffs[0])
+        check(worst < 0.001, f"{sail} faces meet flush at the luff ({worst * 1000:.2f} mm)")
 
     # Port and starboard faces of a sail are a few millimetres apart.
     for sail in ("mainsail", "jib"):
@@ -414,7 +468,8 @@ def check_glb(path: str, detail) -> None:
         f.read(8)
         blob = f.read()
     names = {n.get("name") for n in doc["nodes"]}
-    check(set(NODES) <= names, f"{tag} nodes {sorted(n for n in names if n)}")
+    check(set(export.EXPORT_NODES) <= names,
+          f"{tag} nodes {sorted(n for n in names if n)}")
     ext = set(doc.get("extensionsUsed", []))
     check(
         "EXT_meshopt_compression" in ext and "EXT_texture_webp" in ext,
@@ -423,26 +478,17 @@ def check_glb(path: str, detail) -> None:
     attrs = {k for m in doc["meshes"] for p in m["primitives"] for k in p["attributes"]}
     check("COLOR_0" in attrs, f"{tag} attributes {sorted(attrs)}")
 
-    # Triangles and draw calls from the primitives.
-    tris, prims, merged, wheel_prims = 0, 0, set(), 0
-    node_names = {}
-    for n in doc["nodes"]:
-        if "mesh" in n:
-            node_names[n["mesh"]] = n.get("name")
-    for mi, m in enumerate(doc["meshes"]):
+    # Triangles and draw calls from the primitives, counted as the file has them.
+    tris, prims = 0, 0
+    for m in doc["meshes"]:
         for p in m["primitives"]:
             prims += 1
             tris += doc["accessors"][p["indices"]]["count"] // 3
-            if node_names.get(mi) == "wheel":
-                wheel_prims += 1
-            else:
-                merged.add(p.get("material"))
     budget = detail.triangle_budget
     check(tris <= budget, f"{tag} triangles {tris} (<= {budget})")
-    calls = len(merged) + wheel_prims
-    check(calls <= detail.draw_budget,
-          f"{tag} draw calls {calls} after merging by material, wheel apart "
-          f"({prims} primitives before merging; <= {detail.draw_budget})")
+    check(prims <= detail.draw_budget,
+          f"{tag} draw calls {prims}: one primitive each, in {len(doc['meshes'])} "
+          f"meshes (<= {detail.draw_budget})")
 
     images = doc.get("images", [])
     sizes = []
@@ -453,6 +499,17 @@ def check_glb(path: str, detail) -> None:
     biggest = max((max(s) for s in sizes), default=0)
     limit = 1024 if detail.name == "hi" else 512
     check(biggest <= limit, f"{tag} textures {sizes} (<= {limit} px)")
+
+    # The boom and the sails mirror about the centreline on a tack (scale.x = -1), so
+    # they must carry no transform of their own: their geometry is in yacht space.
+    for n in doc["nodes"]:
+        if n.get("name") in ("boom", "sails"):
+            bare = (not any(abs(c) > 1e-6 for c in n.get("translation", [0, 0, 0]))
+                    and all(abs(a - b) < 1e-6 for a, b in zip(
+                        n.get("rotation", [0, 0, 0, 1]), [0, 0, 0, 1]))
+                    and all(abs(c - 1) < 1e-6 for c in n.get("scale", [1, 1, 1])))
+            check(bare, f"{tag} node {n['name']} has no transform (origin on the "
+                        f"centreline)")
 
     wheel = next((n for n in doc["nodes"] if n.get("name") == "wheel"), None)
     if wheel is not None and detail.name == "hi":
@@ -465,6 +522,151 @@ def check_glb(path: str, detail) -> None:
             abs(a - b) <= 0.01 for a, b in zip(axis, want["axis_gltf"]))
         check(ok, f"{tag} wheel node at {tuple(round(c, 3) for c in t)}, local Z -> "
                   f"{tuple(round(c, 3) for c in axis)} (glTF)")
+
+
+def glb_doc(path: str):
+    with open(path, "rb") as f:
+        f.read(12)
+        length, _ = struct.unpack("<II", f.read(8))
+        return json.loads(f.read(length))
+
+
+def rim_distance(p: Vector) -> float:
+    """How far a point is from the wheel's rim circle, in the skipper's own frame."""
+    hub = Vector(C.HUB)
+    axle = Vector((0.0, -cos(C.TILT), sin(C.TILT)))
+    d = p - hub
+    along = d.dot(axle)
+    radial = (d - axle * along).length
+    return (along ** 2 + (radial - C.RIM) ** 2) ** 0.5
+
+
+def palm_point(rig_obj, side: str) -> Vector:
+    pb = rig_obj.pose.bones[f"hand_{side}"]
+    return pb.head + (pb.tail - pb.head) * 1.1
+
+
+def check_character(project: str) -> None:
+    """The skipper against the brief: height, weights, clips, hands, budgets."""
+    models = os.path.join(project, "src", "assets", "models", "skipper")
+    blend = os.path.join(project, "blender", "skipper-character.blend")
+    if not os.path.exists(blend):
+        check(False, f"no character build at {blend}")
+        return
+    bpy.ops.wm.open_mainfile(filepath=blend)
+    rig_obj = bpy.data.objects["armature"]
+    sky = bpy.data.objects["skipper"]
+    scene = bpy.context.scene
+
+    rig_obj.animation_data.action = None
+    for pb in rig_obj.pose.bones:
+        pb.rotation_quaternion = (1, 0, 0, 0)
+        pb.location = (0, 0, 0)
+    bpy.context.view_layer.update()
+    zs = [v.co.z for v in sky.evaluated_get(
+        bpy.context.evaluated_depsgraph_get()).data.vertices]
+    height = max(zs) - min(zs)
+    check(C.HEIGHT_RANGE[0] <= height <= C.HEIGHT_RANGE[1] and abs(min(zs)) < 0.01,
+          f"skipper {height:.3f} m tall, soles at z {min(zs):.3f} "
+          f"({C.HEIGHT_RANGE[0]}..{C.HEIGHT_RANGE[1]}, origin at the feet)")
+
+    mesh = sky.data
+    mesh.calc_loop_triangles()
+    worst_n = worst_sum = 0
+    for v in mesh.vertices:
+        w = [g.weight for g in v.groups]
+        worst_n = max(worst_n, len(w))
+        worst_sum = max(worst_sum, abs(sum(w) - 1.0))
+    check(worst_n <= C.WEIGHT_BONES and worst_sum <= C.WEIGHT_TOLERANCE,
+          f"skin weights: at most {worst_n} bones a vertex, sums within "
+          f"{worst_sum:.4f} of 1 (<= {C.WEIGHT_BONES}, {C.WEIGHT_TOLERANCE})")
+    check(len(mesh.materials) == 1 and len(sky.modifiers) == 1,
+          f"one skinned mesh, {len(mesh.materials)} material")
+
+    names = {a.name for a in bpy.data.actions}
+    check(names == set(C.CLIPS), f"clips {sorted(names)} (want {sorted(C.CLIPS)})")
+    for clip, seconds in C.CLIPS.items():
+        a = bpy.data.actions[clip]
+        lo_f, hi_f = a.frame_range
+        got = (hi_f - lo_f) / C.FPS
+        check(abs(got - seconds) < 1.5 / C.FPS, f"clip {clip} lasts {got:.2f} s "
+                                                  f"(want {seconds})")
+
+    def hands(clip: str, side: str, step: int = 4):
+        rig_obj.animation_data.action = bpy.data.actions[clip]
+        worst = 0.0
+        frames = range(1, round(C.CLIPS[clip] * C.FPS) + 2, step)
+        for f in frames:
+            scene.frame_set(f)
+            worst = max(worst, rim_distance(palm_point(rig_obj, side)))
+        return worst
+
+    for side in "lr":
+        d = hands("steer_idle", side)
+        check(d <= C.WRIST_TO_RIM,
+              f"steer_idle hand_{side} within {d * 100:.1f} cm of the rim "
+              f"(<= {C.WRIST_TO_RIM * 100:.0f} cm)")
+    d = hands("wave", "l")
+    check(d <= C.WRIST_TO_RIM, f"wave: the left hand stays within {d * 100:.1f} cm of "
+                               f"the rim (<= {C.WRIST_TO_RIM * 100:.0f} cm)")
+    rig_obj.animation_data.action = bpy.data.actions["wave"]
+    scene.frame_set(1 + round(1.2 * C.FPS))
+    fwd = rig_obj.pose.bones["head"].y_axis
+    yaw = degrees(atan2(-fwd.x, fwd.y))
+    check(yaw >= 0.6 * C.BEARING,
+          f"wave: head turned {yaw:.0f} deg toward the visitor "
+          f"(bearing {C.BEARING:.1f}; >= {0.6 * C.BEARING:.0f})")
+    rig_obj.animation_data.action = bpy.data.actions["talk"]
+    moved = {fc.data_path.split('"')[1] for fc in
+             bpy.data.actions["talk"].fcurves} if hasattr(
+        bpy.data.actions["talk"], "fcurves") else None
+    if moved is not None:
+        check(moved <= {"neck_01", "head", "spine_03"}, f"talk animates only {moved}")
+
+    sizes = {}
+    for detail in (C.HI, C.LO):
+        path = os.path.join(models, f"skipper-{detail.name}.glb")
+        tag = f"skipper {detail.name}"
+        if not os.path.exists(path):
+            check(False, f"{tag} missing at {path}")
+            continue
+        size = os.path.getsize(path)
+        sizes[detail.name] = size
+        check(size <= (600 if detail.name == "hi" else 200) * 1024,
+              f"{tag} {size / 1024:.0f} KB (<= {600 if detail.name == 'hi' else 200})")
+        doc = glb_doc(path)
+        tris = prims = 0
+        for m in doc["meshes"]:
+            for p in m["primitives"]:
+                prims += 1
+                tris += doc["accessors"][p["indices"]]["count"] // 3
+        check(tris <= detail.tri_budget, f"{tag} triangles {tris} (<= "
+                                         f"{detail.tri_budget})")
+        check(prims == 1, f"{tag} draw calls {prims} (one skinned primitive)")
+        joints = len(doc["skins"][0]["joints"])
+        check(joints == (53 if detail.fingers else 23),
+              f"{tag} {joints} bones ({'fingers kept' if detail.fingers else 'no fingers'})")
+        bone_names = {doc["nodes"][j]["name"] for j in doc["skins"][0]["joints"]}
+        check({"pelvis", "spine_03", "neck_01", "head", "hand_l", "hand_r"} <= bone_names,
+              f"{tag} game_engine bone names present")
+        anims = {a["name"]: a for a in doc["animations"]}
+        check(set(anims) == set(C.CLIPS), f"{tag} animations {sorted(anims)}")
+        paths = {c["target"]["path"] for a in anims.values() for c in a["channels"]}
+        check(paths <= {"rotation", "translation"}, f"{tag} animation tracks {paths}")
+        durations = {}
+        for n, a in anims.items():
+            durations[n] = max(doc["accessors"][s["input"]]["max"][0]
+                               for s in a["samplers"])
+        check(all(abs(durations[n] - C.CLIPS[n]) < 1.5 / C.FPS for n in C.CLIPS),
+              f"{tag} clip durations {({k: round(v, 2) for k, v in durations.items()})}")
+        tex = [im for im in doc.get("images", [])]
+        check(len(tex) == 1, f"{tag} one atlas image")
+    for name, limit in (("hi", 1.2 * 1024 * 1024), ("lo", 450 * 1024)):
+        yacht = os.path.join(models, f"yacht-{name}.glb")
+        if name in sizes and os.path.exists(yacht):
+            total = sizes[name] + os.path.getsize(yacht)
+            check(total <= limit, f"yacht + skipper {name} {total / 1024:.0f} KB "
+                                  f"(<= {limit / 1024:.0f})")
 
 
 if __name__ == "__main__":
