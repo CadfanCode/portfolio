@@ -27,7 +27,8 @@ from mathutils import Vector
 
 from lib import mesh as lib_mesh
 from lib.curves import section_half_beam
-from skipper import helpers, paint
+from lib.foils import foil_ring
+from skipper import helpers, lod, paint
 from skipper import yacht_params as P
 
 
@@ -57,16 +58,17 @@ def half_beam_at(y: float, z: float) -> float:
 
 def _stations() -> list[float]:
     """Finer stations where the plan curves hardest, at the bow."""
-    ys, y = [], P.STERN_Y
+    k = lod.current().station_step
+    ys, y = [], P.TRANSOM_Y
     while y < 3.7:
         ys.append(y)
-        y += 0.2
+        y += 0.2 * k
     while y < 4.3:
         ys.append(y)
-        y += 0.1
+        y += 0.1 * k
     while y < P.BOW_Y - 1e-6:
         ys.append(y)
-        y += 0.05
+        y += 0.05 * k
     ys.append(P.BOW_Y)
     return ys
 
@@ -80,7 +82,7 @@ def _ring(y: float) -> list[tuple[float, float, float]]:
     lo = min(max(P.STRIPE_LOW, zb), hi)
 
     zs_list = []
-    n_low, n_up = 7, 6
+    n_low, n_up = (7, 6) if lod.current().name == "hi" else (3, 3)
     for k in range(n_low):  # keel to the bottom of the stripe, bilge-weighted
         t = k / n_low
         zs_list.append(zb + (lo - zb) * t)
@@ -93,7 +95,7 @@ def _ring(y: float) -> list[tuple[float, float, float]]:
     # out forward of the stern; the sheer point (zero lean) stays on its station.
     def rake(z):
         # Faded out over the first 0.9 m so the stations behind it are not folded.
-        fade = max(0.0, 1.0 - (y - P.STERN_Y) / 0.9)
+        fade = max(0.0, 1.0 - (y - P.TRANSOM_Y) / 0.9)
         if fade <= 0.0 or zs - zb <= 1e-9:
             return 0.0
         return P.TRANSOM_RAKE * fade * (zs - z) / (zs - zb)
@@ -113,7 +115,6 @@ def build(collection: bpy.types.Collection) -> bpy.types.Object:
     # The stem is a pole where the last ring collapses; the section there has no
     # area, so nothing more to close.
     helpers.orient_by_probe(hull, (P.HALF_BEAM_MAX, -0.6, 0.6), (1.0, 0.0, 0.0))
-    lib_mesh.shade_smooth(hull, sharp_above_degrees=50.0)
 
     line = P.SHEER_LINE
 
@@ -127,7 +128,77 @@ def build(collection: bpy.types.Collection) -> bpy.types.Object:
         return "white"
 
     paint.tag(hull, classify)
+    hull = lib_mesh.join(
+        [hull, _platform(collection), _keel(collection), _rudder(collection)], "hull"
+    )
+    lib_mesh.shade_smooth(hull, sharp_above_degrees=50.0)
     return hull
+
+
+def _platform(collection) -> bpy.types.Object:
+    """The sugar scoop: a teak bathing platform under the transom's overhang.
+
+    It runs from just inside the transom to the after end of the boat, narrowing
+    toward its edge. Its far end is the yacht's 9.5 m: the hull node's length is
+    measured to here, so the app's LOA and the model agree.
+    """
+    z1 = P.PLATFORM_Z
+    z0 = z1 - P.PLATFORM_THICKNESS
+    y_in = P.TRANSOM_Y + 0.14
+    # The transom leans forward at its foot; start from the hull's own width there.
+    w_in = half_beam_at(y_in, z1) - 0.03
+    length = y_in - P.STERN_Y
+    rows = max(5, round(9 / lod.current().station_step))
+    rings = []
+    for k in range(rows + 1):
+        s = k / rows
+        y = y_in - s * length
+        w = w_in - (w_in - P.PLATFORM_HALF_WIDTH_AFT) * s * s
+        rings.append([(w, y, z1), (w, y, z0), (-w, y, z0), (-w, y, z1)])
+    obj = helpers.loft(
+        "_platform",
+        rings,
+        collection,
+        lambda i, j: "teak" if j == 3 else "white",
+        closed=True,
+        caps=(True, True),
+        cap_key="white",
+    )
+    lib_mesh.recalc_normals(obj)
+    return obj
+
+
+def _fin(name, y_root, y_tip, z_root, z_tip, collection) -> bpy.types.Object:
+    """A tapered symmetric fin, root inside the hull, tip down: keel or rudder."""
+    steps = 4
+    rings = []
+    for k in range(steps + 1):
+        t = k / steps
+        z = z_root + (z_tip - z_root) * t
+        le = y_root[0] + (y_tip[0] - y_root[0]) * t
+        te = y_root[1] + (y_tip[1] - y_root[1]) * t
+        rings.append(
+            foil_ring(le, te, P.KEEL_THICKNESS * (te - le), z, 6, lambda s: s)
+        )
+    obj = helpers.loft(
+        name, rings, collection, lambda i, j: "blue", closed=True, caps=(True, True),
+        cap_key="blue",
+    )
+    lib_mesh.recalc_normals(obj)
+    return obj
+
+
+def _keel(collection) -> bpy.types.Object:
+    return _fin(
+        "_keel", P.KEEL_Y, P.KEEL_TIP_Y, keel_z(0.0) + 0.08, P.KEEL_DEPTH, collection
+    )
+
+
+def _rudder(collection) -> bpy.types.Object:
+    return _fin(
+        "_rudder", P.RUDDER_Y, P.RUDDER_TIP_Y, keel_z(-3.5) + 0.12, P.RUDDER_DEPTH,
+        collection,
+    )
 
 
 # ---------------------------------------------------------------------------

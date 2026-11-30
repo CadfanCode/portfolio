@@ -1,14 +1,27 @@
 """
 Small geometry helpers specific to the skipper's yacht.
 
-Two operations the Maxi pipeline in `lib/` never needed. They live here rather
-than in `lib/` because the Maxi build must stay byte-for-byte untouched.
+Operations the Maxi pipeline in `lib/` never needed. They live here rather than
+in `lib/` because the Maxi build must stay byte-for-byte untouched.
 `orient_by_probe` turns an open or non-convex strip the right way round by asking
-one face; `lathe` revolves a (radius, height) profile into rings.
+one face; `lathe` revolves a (radius, height) profile into rings; `loft` skins
+rings into quads while tagging each with a palette key, which is how every piece
+of the yacht gets its colour (see `paint.py`); `tube`, `box` and `disc` are the
+three solids that rails, spars, winches and cleats are made of, each tagged whole.
 """
+
+from math import cos, pi, sin
 
 import bmesh
 import bpy
+from mathutils import Vector
+
+from lib import mesh as lib_mesh
+from lib.sweep import sweep_rings
+from skipper import lod, paint
+from skipper import yacht_params as P
+
+_KEYS = list(P.PALETTE)
 
 
 def orient_by_probe(
@@ -65,3 +78,138 @@ def lathe(
         ]
         for (r, z) in profile
     ]
+
+
+def loft(
+    name: str,
+    rings,
+    collection,
+    tag=lambda i, j: "white",
+    *,
+    closed: bool = False,
+    caps: tuple[bool, bool] = (False, False),
+    cap_key: str = "white",
+    cap_extra: tuple[list, list] = ([], []),
+    skip=None,
+) -> bpy.types.Object:
+    """Skin rings into quads, tagging each with `tag(ring_index, point_index)`.
+
+    Unlike `lib.mesh.grid_to_mesh` this carries the palette tag through, and can
+    close either end of the loft with an n-gon. Vertices are not welded here, only
+    by the caller, so ring indices stay meaningful while the tags are assigned.
+    `cap_extra` closes a half-section down to its floor, so the cap is a simple
+    polygon rather than one that folds across itself.
+    """
+    bm = bmesh.new()
+    layer = bm.faces.layers.int.new(paint.TAG_ATTRIBUTE)
+    verts = [[bm.verts.new(p) for p in ring] for ring in rings]
+    width = len(rings[0])
+    span = width if closed else width - 1
+
+    for i in range(len(rings) - 1):
+        for j in range(span):
+            if skip is not None and skip(i, j):
+                continue
+            k = (j + 1) % width
+            try:
+                face = bm.faces.new(
+                    (verts[i][j], verts[i][k], verts[i + 1][k], verts[i + 1][j])
+                )
+            except ValueError:
+                continue
+            face[layer] = _KEYS.index(tag(i, j))
+
+    for flag, ring, extra in zip(caps, (verts[0], verts[-1]), cap_extra):
+        if flag:
+            try:
+                face = bm.faces.new(ring + [bm.verts.new(p) for p in extra])
+                face[layer] = _KEYS.index(cap_key)
+            except ValueError:
+                pass
+
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new(name, mesh)
+    collection.objects.link(obj)
+    return obj
+
+
+def tube(
+    name: str,
+    path: list[tuple[float, float, float]],
+    radius,
+    collection,
+    key: str,
+    *,
+    sides: int | None = None,
+    caps: bool = True,
+) -> bpy.types.Object:
+    """A round bar along `path`, one palette key, closed at both ends.
+
+    `radius` is a number or a function of the fraction along the path, for the
+    taper of a spoke or a mast. `sides` defaults to the level of detail's.
+    """
+    n = sides or lod.current().sides
+    count = len(path)
+    section = [(cos(2 * pi * i / n), sin(2 * pi * i / n)) for i in range(n)]
+    rings = sweep_rings(section, path)
+    if callable(radius):
+        # sweep_rings made unit rings about each path point; scale them.
+        fixed = []
+        for k, (ring, centre) in enumerate(zip(rings, path)):
+            r = radius(k / max(count - 1, 1))
+            c = Vector(centre)
+            fixed.append([tuple(c + (Vector(p) - c) * r) for p in ring])
+        rings = fixed
+    else:
+        fixed = []
+        for ring, centre in zip(rings, path):
+            c = Vector(centre)
+            fixed.append([tuple(c + (Vector(p) - c) * radius) for p in ring])
+        rings = fixed
+    obj = loft(
+        name, rings, collection, lambda i, j: key, closed=True, caps=(caps, caps),
+        cap_key=key,
+    )
+    lib_mesh.recalc_normals(obj)
+    return obj
+
+
+def box(
+    name: str, lo: tuple, hi: tuple, collection, key: str
+) -> bpy.types.Object:
+    """An axis-aligned box between two corners, one palette key."""
+    (x0, y0, z0), (x1, y1, z1) = lo, hi
+    rings = [
+        [(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)],
+        [(x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1)],
+    ]
+    obj = loft(
+        name, rings, collection, lambda i, j: key, closed=True, caps=(True, True),
+        cap_key=key,
+    )
+    lib_mesh.recalc_normals(obj)
+    return obj
+
+
+def disc(
+    name: str,
+    centre: tuple[float, float, float],
+    radius: float,
+    height: float,
+    collection,
+    key: str,
+    sides: int | None = None,
+) -> bpy.types.Object:
+    """An upright cylinder standing on `centre`, one palette key."""
+    cx, cy, cz = centre
+    return tube(
+        name, [(cx, cy, cz), (cx, cy, cz + height)], radius, collection, key,
+        sides=sides,
+    )
+
+
+def join_all(parts: list[bpy.types.Object], name: str) -> bpy.types.Object:
+    """Join tagged parts into one mesh, welding nothing."""
+    return lib_mesh.join(parts, name)

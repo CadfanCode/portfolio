@@ -3,8 +3,8 @@ Every dimension of the SkepparKlar yacht, each with where it came from.
 
 The portfolio's Maxi 77 is a measured, class-ruled boat and `params.py` is
 written to that standard. This yacht is not a class boat: it is a modern ~31 ft
-wheel-steered cruiser that sails across the archipelago behind the visitor, seen
-broadside from about fourteen metres. So the numbers here come from two places
+wheel-steered sloop that sails across the archipelago behind the visitor, seen
+from about fourteen metres. So the numbers here come from two places
 only. Those marked `SPEC` are fixed by the SkepparKlar design document (and are
 mirrored in `src/skipper/dims.ts`, which the app reads); those marked `FITTED`
 were chosen by eye against the proportions of contemporary 9-10 m cruisers --
@@ -26,13 +26,16 @@ from lib.curves import Curve
 # Principal dimensions
 # ---------------------------------------------------------------------------
 
-LOA = 9.5  # SPEC: length overall, stem head to transom.
+LOA = 9.5  # SPEC: length overall, stem head to the back of the bathing platform.
 BEAM = 3.1  # SPEC: maximum beam, at the sheer.
-MAST_TOP = 12.2  # SPEC: masthead above the waterline (rig, next task).
-HELM_Y = -2.95  # SPEC: wheel pedestal, 2.95 m aft of amidships.
+MAST_TOP = 12.2  # SPEC: masthead (the wind vane's tip) above the waterline.
+HELM_Y = -2.95  # SPEC: the helmsman's feet, 2.95 m aft of amidships, on the sole.
+HEAD_HEIGHT = 2.6  # SPEC: crown of the skipper's head above the waterline (dims.ts).
+SKIPPER_HEIGHT = 1.78  # SPEC: the skipper's stature, which fixes the sole below.
 
 BOW_Y = LOA / 2
-STERN_Y = -LOA / 2
+STERN_Y = -LOA / 2  # The platform's after edge; the hull proper stops at TRANSOM_Y.
+TRANSOM_Y = -4.40  # FITTED: the transom's top edge; the sugar scoop sticks out behind.
 HALF_BEAM_MAX = BEAM / 2
 
 LOGO_FORE = 2.8  # SPEC: hull logo spans 2.8 m forward of amidships ...
@@ -48,58 +51,79 @@ LOGO_OFFSET = 0.004  # FITTED: panel stands this far off the hull; kills z-fight
 # Hull
 # ---------------------------------------------------------------------------
 
-# Freeboard along the length: a gentle modern sheer, low and almost straight amidships
-# with a lift to the bow. FITTED: the midship value is set by the logo, which is
-# 0.84 m tall and has to sit under the sheer line with a hand's breadth to spare.
+# Freeboard along the length. FITTED: as straight as the brief allows. The hull
+# logo is 0.84 m tall and centred 0.65 m up (SPEC), so its top edge is at 1.07 m;
+# the yellow sheer line has to clear that by a hand's breadth, which puts the
+# sheer at 1.19 m or more over the whole logo span. The lift is therefore all
+# in the bow, and small: 0.27 m over four metres.
 SHEER = Curve(
     [
-        (-4.75, 1.25),
-        (-3.0, 1.22),
-        (-1.0, 1.19),
+        (-4.40, 1.22),
+        (-3.0, 1.205),
+        (-1.0, 1.195),
         (0.8, 1.21),
-        (2.5, 1.30),
-        (3.9, 1.45),
-        (4.75, 1.58),
+        (2.5, 1.28),
+        (3.9, 1.38),
+        (4.75, 1.46),
     ]
 )
 
-# Half-beam at the sheer. FITTED: widest just aft of amidships, a wide stern and
-# a fine bow, as on any boat drawn after 2000.
+# Half-beam at the sheer. FITTED: widest just aft of amidships, carried well aft
+# to a broad transom, and a fine bow that is nearly straight in plan from three
+# and a half metres forward, as on any cruiser drawn after 2000.
 HALF_BEAM = Curve(
     [
-        (-4.75, 1.04),
-        (-3.6, 1.36),
-        (-1.8, 1.54),
+        (-4.40, 1.04),
+        (-3.4, 1.30),
+        (-1.8, 1.49),
         (-0.6, HALF_BEAM_MAX),
-        (1.0, 1.46),
-        (2.4, 1.12),
-        (3.5, 0.66),
-        (4.3, 0.28),
+        (1.0, 1.45),
+        (2.4, 1.10),
+        (3.5, 0.62),
+        (4.3, 0.24),
         (4.75, 0.0),
     ]
 )
 
-# Centreline of the hull bottom: transom lift, rocker, then the stem rising to meet
-# the sheer. FITTED: the stem cuts the waterline at about y = 4.15, a rake of 0.6 m
-# over the freeboard, which reads as a modern near-plumb bow.
+# Centreline of the hull bottom. FITTED: the transom's foot is only 0.06 m above
+# the waterline (the hull rockers up aft, so the stern is slim and does not drag a
+# wave), and the stem is near-plumb: it cuts the waterline at about y = 4.3 and
+# reaches the sheer only 0.45 m further forward, a rake of about 17 degrees.
 PROFILE = Curve(
     [
-        (-4.75, -0.12),
-        (-3.6, -0.34),
-        (-1.4, -0.58),
-        (1.2, -0.52),
-        (3.0, -0.30),
-        (4.05, 0.00),
-        (4.50, 0.58),
-        (4.75, 1.58),
+        (-4.40, 0.06),
+        (-3.4, -0.18),
+        (-1.4, -0.48),
+        (1.2, -0.46),
+        (3.0, -0.26),
+        (3.9, -0.06),
+        (4.35, 0.12),
+        (4.58, 0.65),
+        (4.75, 1.46),
     ]
 )
 
 # Section shape, as in the Maxi's hull: x = half_beam * (1 - u**fullness)**(1/tuck).
-SECTION_FULLNESS = Curve([(-4.75, 3.6), (-1.0, 3.8), (2.0, 3.0), (4.75, 2.2)])  # FITTED
-SECTION_TUCK = Curve([(-4.75, 1.5), (-1.0, 1.25), (2.0, 1.0), (4.75, 0.9)])  # FITTED
-TRANSOM_RAKE = 0.30  # FITTED: the transom's foot sits this far forward of its top edge.
+SECTION_FULLNESS = Curve([(-4.40, 3.6), (-1.0, 3.8), (2.0, 3.0), (4.75, 2.2)])  # FITTED
+SECTION_TUCK = Curve([(-4.40, 1.5), (-1.0, 1.25), (2.0, 1.0), (4.75, 0.9)])  # FITTED
+TRANSOM_RAKE = 0.12  # FITTED: the transom's foot sits this far forward of its top edge.
 FLARE = 0.045  # FITTED: topsides lean outward by this fraction of the half-beam.
+
+# Sugar scoop: a bathing platform dropped to just above the water, under the
+# transom's overhang. It is part of the hull node so LOA is 9.5 m to its edge.
+PLATFORM_Z = 0.24  # FITTED: top of the platform above the waterline.
+PLATFORM_THICKNESS = 0.045  # FITTED
+PLATFORM_HALF_WIDTH_AFT = 0.78  # FITTED: half-width at the after edge; the platform
+# is wider where it meets the transom and narrows to a rounded back.
+
+# Appendages. FITTED: simple, and below the water, where nobody looks.
+KEEL_Y = (-0.85, 0.65)  # FITTED: fin root chord, leading to trailing edge.
+KEEL_TIP_Y = (-0.25, 0.35)  # FITTED: ... and at the tip.
+KEEL_DEPTH = -1.55  # FITTED: draught, a little over 1.5 m for a 31 ft cruiser.
+KEEL_THICKNESS = 0.11  # FITTED: fin thickness as a fraction of chord.
+RUDDER_Y = (-3.75, -3.30)  # FITTED: blade root chord, under the stern.
+RUDDER_TIP_Y = (-3.68, -3.38)  # FITTED
+RUDDER_DEPTH = -1.15  # FITTED
 
 # ---------------------------------------------------------------------------
 # Livery
@@ -107,7 +131,7 @@ FLARE = 0.045  # FITTED: topsides lean outward by this fraction of the half-beam
 
 STRIPE_LOW = -0.04  # FITTED: blue boot stripe, below the waterline so waves keep it.
 STRIPE_HIGH = 0.13  # FITTED: ... and 130 mm above it.
-SHEER_LINE = 0.075  # FITTED: yellow sheer line depth below the deck edge.
+SHEER_LINE = 0.07  # FITTED: yellow sheer line depth below the deck edge.
 
 PALETTE = {  # SPEC: the four brand colours, plus FITTED neutrals for the rest.
     "yellow": "#F5C21E",
@@ -116,47 +140,116 @@ PALETTE = {  # SPEC: the four brand colours, plus FITTED neutrals for the rest.
     "white": "#FFFFFF",
     "deck": "#ECEEEE",  # FITTED: gelcoat a shade off the hull white so planes read.
     "teak": "#A9794B",  # FITTED: teak cockpit sole and seats.
+    "teak_seam": "#4A3220",  # FITTED: the black caulking between teak slats.
     "glass": "#0C1822",  # FITTED: smoked window acrylic.
     "steel": "#C4CACE",  # FITTED: brushed stainless.
     "antifoul": "#E4E7E9",  # FITTED: below the stripe, mostly under the sea.
+    "alu": "#B7BEC4",  # FITTED: anodised mast and boom.
+    "wire": "#6E767C",  # FITTED: 1x19 stainless rigging wire, duller than steel.
+    "rope": "#E9E3D2",  # FITTED: sheets and halyards, undyed polyester.
+    "rope_red": "#B3261E",  # FITTED: the jib sheet's tracer.
+    "flag_blue": "#006AA7",  # SPEC: Swedish flag, as the national standard gives it.
+    "flag_yellow": "#FECC02",  # SPEC: ... and its cross.
 }
 
 # ---------------------------------------------------------------------------
 # Deck, coachroof, cockpit
 # ---------------------------------------------------------------------------
 
-DECK_CROWN = 0.09  # FITTED: camber of the deck, centreline above the sheer.
-SIDE_DECK = 0.33  # FITTED: walkway between the sheer and the coachroof or coaming.
+DECK_CROWN = 0.08  # FITTED: camber of the deck, centreline above the sheer.
+SIDE_DECK = 0.42  # FITTED: generous walkway between the sheer and the coachroof.
+SIDE_DECK_COCKPIT = 0.30  # FITTED: narrower abaft the cabin, where the well widens.
 TOERAIL_WIDTH = 0.035  # FITTED
 TOERAIL_HEIGHT = 0.05  # FITTED
 
+# A low, sleek coachroof as on a modern cruiser: a cambered wedge that is 0.38 m
+# at its after end and runs out to nothing in the deck forward of the mast.
 COACHROOF_AFT_Y = -1.05  # FITTED: companionway face; also the cockpit's forward wall.
-COACHROOF_FORE_Y = 2.45  # FITTED: nose of the coachroof.
-COACHROOF_HEIGHT = 0.72  # FITTED: roof above the deck, headroom for a 31 ft cruiser.
-COACHROOF_SHOULDER = 0.22  # FITTED: sidewall tumblehome, per side.
-COACHROOF_ROOF_CROWN = 0.05  # FITTED
-COACHROOF_SLOPE_Y = 1.85  # FITTED: where the roof starts to drop to the windscreen.
-COACHROOF_NOSE_HEIGHT = 0.20  # FITTED: roof above deck at the very nose.
-WINDOW_Z = (0.22, 0.55)  # FITTED: window band above the deck edge.
-WINDOW_RUNS = [(-0.78, -0.18), (0.0, 0.66), (0.84, 1.50), (1.68, 2.18)]  # FITTED
-COMPANIONWAY_HALF_WIDTH = 0.34  # FITTED
-COMPANIONWAY_Z = (0.80, 1.78)  # FITTED: opening, from above the sole to under the roof.
+COACHROOF_FORE_Y = 1.90  # FITTED: where the roof has tapered to nothing.
+COACHROOF_FLAT_Y = -0.25  # FITTED: the roof is full height back to here.
+COACHROOF_HEIGHT = 0.34  # FITTED: side wall; plus the crown, 0.38 m above the deck.
+COACHROOF_ROOF_CROWN = 0.04  # FITTED: camber of the roof at full height.
+COACHROOF_TUMBLEHOME = 0.20  # FITTED: sides lean inboard, metres per metre of height.
+LENS_LOW = 0.28  # FITTED: lens bottom, as a fraction of the wall height.
+LENS_HEIGHT = 0.16  # FITTED: the one long slim wraparound lens per side, 0.16 m tall.
+LENS_Y = (-0.85, 1.45)  # FITTED: lens runs, abaft to forward.
+
+COMPANIONWAY_HALF_WIDTH = 0.36  # FITTED
+COMPANIONWAY_FLOOR_Z = 0.98  # FITTED: threshold above the waterline, 0.18 above sole.
+WASHBOARD_TOP_Z = 1.30  # FITTED: top of the teak washboards.
+HATCH_SLIDE_Y = (-1.10, -0.30)  # FITTED: the sliding hatch's run on the coachroof.
+HATCH_SLIDE_HALF_WIDTH = 0.44  # FITTED
+HATCH_SLIDE_HEIGHT = 0.055  # FITTED
 
 COCKPIT_FORE_Y = COACHROOF_AFT_Y
-COCKPIT_AFT_Y = -4.15  # FITTED: leaves 0.6 m of lazarette deck behind the well.
-SOLE_Z = 0.55  # SPEC: "high cockpit sole", at least 0.35 m above the waterline.
-BENCH_HEIGHT = 0.43  # FITTED: seat above the sole.
+COCKPIT_AFT_Y = -4.00  # FITTED: leaves 0.4 m of lazarette deck behind the well.
+SOLE_Z = 0.80  # SPEC: 2.6 m head height minus the 1.78 m skipper, rounded.
+SEAT_Z = 1.20  # FITTED: bench tops, just under the side deck.
 BENCH_WIDTH = 0.46  # FITTED
-COAMING_HEIGHT = 0.19  # FITTED: coaming above the deck at its inner edge.
-COAMING_WIDTH = 0.07  # FITTED
-LID_Z = 1.40  # FITTED: mask_lid height, coaming top at the middle of the well.
+COAMING_HEIGHT = 0.25  # SPEC (brief): coaming above the deck at its inner edge.
+COAMING_WIDTH = 0.08  # FITTED: top of the coaming.
+COAMING_ROUND = 0.035  # FITTED: radius of the rounded top edges.
+SLAT_WIDTH = 0.048  # FITTED: teak slat.
+SLAT_GAP = 0.007  # FITTED: caulked seam between slats.
 
-PEDESTAL_RADIUS = 0.085  # FITTED
-PEDESTAL_HEIGHT = 0.98  # FITTED: sole to binnacle top; wheel hub about 1.0 m up.
+PEDESTAL_Y = -2.39  # FITTED: the pillar, 0.56 m forward of the helmsman's feet.
+PEDESTAL_RADIUS = 0.055  # FITTED
+WHEEL_CENTRE = (0.0, -2.62, 1.75)  # FITTED: hub centre, 0.95 m above the sole.
+WHEEL_TILT_DEG = 15.0  # FITTED: the axle points aft and up, 15 degrees above level.
+WHEEL_RIM_RADIUS = 0.42  # SPEC (brief): to the centre of the rim.
+WHEEL_RIM_TUBE = 0.018  # FITTED
+WHEEL_SPOKES = 8  # FITTED
+WHEEL_HANDLE = 0.07  # FITTED: spokes poke through the rim by this much.
 
-HATCH_Y = (2.6, 3.1)  # FITTED: forehatch, forward of the coachroof nose.
-HATCH_HALF_WIDTH = 0.27  # FITTED
-HATCH_HEIGHT = 0.06  # FITTED
+HATCH_Y = (2.25, 2.80)  # FITTED: forehatch, just forward of the coachroof's end.
+HATCH_HALF_WIDTH = 0.30  # FITTED
+HATCH_HEIGHT = 0.05  # FITTED
+
+# ---------------------------------------------------------------------------
+# Rig
+# ---------------------------------------------------------------------------
+
+MAST_Y = 0.60  # SPEC (brief): mast step, 0.6 m forward of amidships.
+MAST_RAKE_DEG = 1.2  # FITTED: a degree or so aft.
+MAST_SECTION = (0.165, 0.115)  # FITTED: fore-and-aft, athwartships, at the step.
+MAST_TIP_SECTION = (0.085, 0.06)  # FITTED: ... at the masthead.
+MAST_TAPER_FROM = 8.6  # FITTED: the section starts to taper this far up.
+BOOM_Z = 2.86  # FITTED: gooseneck above the water, 1.2 m over the coachroof.
+BOOM_LENGTH = 3.50  # FITTED: E, gooseneck to the end of the boom.
+BOOM_RISE = 0.07  # FITTED: the boom end is higher than the gooseneck.
+BOOM_SECTION = (0.085, 0.115)  # FITTED: width, depth.
+BOOM_OUT_DEG = 15.0  # SPEC (brief): boom sheeted out to port, 12-18 degrees.
+FORESTAY_HEIGHT = 11.3  # FITTED: fractional rig, forestay hound below the masthead.
+STEMHEAD = (0.0, 4.55, 1.50)  # FITTED: forestay's lower end, on the stem.
+SPREADER_Z = (5.0, 8.4)  # FITTED: lower and upper spreader roots.
+CHAINPLATE_X = 1.40  # FITTED: cap shroud chainplate, abeam the mast.
+CHAINPLATE_Y = 0.25  # FITTED
+LIFELINE_HEIGHT = (0.32, 0.62)  # FITTED: two lifelines, above the deck.
+STANCHION_SPACING = 1.15  # FITTED
+ROPE_RADIUS = 0.007  # FITTED
+WIRE_RADIUS = 0.0045  # FITTED
+
+# Sails: set as if on a reach with the wind on the starboard beam, both sheeted out
+# to port so the cloth is full toward port. The logo is a banner across each.
+SAIL_DRAFT_MAIN = 0.105  # FITTED: camber depth as a fraction of the chord.
+SAIL_DRAFT_JIB = 0.12  # FITTED
+SAIL_DRAFT_POSITION = 0.42  # FITTED: draft sits this far aft of the luff.
+SAIL_TWIST_DEG = 9.0  # FITTED: leech opens by this much at the head.
+MAIN_ROACH = 0.55  # FITTED: leech roach beyond the straight head-to-clew line.
+MAIN_HEAD_CHORD = 0.16  # FITTED
+MAIN_BATTENS = (0.24, 0.43, 0.62, 0.80)  # FITTED: fractions of the luff height.
+MAIN_LUFF_TOP = 11.75  # FITTED: head of the mainsail above the water.
+JIB_TACK_Z = 1.80  # FITTED: tack height, on the forestay just above the furler drum.
+JIB_HEAD_Z = 11.00  # FITTED: head height, on the forestay under the hound.
+JIB_CLEW = (-0.80, 0.38, 2.15)  # FITTED: clew, sheeted out to port.
+FLAG_LENGTH = 0.50  # FITTED: the Swedish flag at the stern, 16:10 as the standard.
+FLAGSTAFF_X = 0.55  # FITTED: on the starboard quarter, clear of the backstay.
+SAIL_PANEL = 0.55  # FITTED: width of a cloth panel, between seams.
+SAIL_LOGO_WIDTH = 0.60  # SPEC (brief): logo is 60% of the chord on the main.
+SAIL_LOGO_CENTRE = 0.22  # SPEC (brief): logo centre, fraction of luff; under 40%.
+SAIL_LOGO_OFFSET = 0.005  # FITTED: decal stands this far off the cloth.
+SAIL_FACE_GAP = 0.003  # FITTED: each face stands this far off the mid-surface.
+FLUTTER_POWER = 1.6  # FITTED: flutter weight grows toward the leech as u**1.6.
 
 # ---------------------------------------------------------------------------
 # Budgets and baking
@@ -164,7 +257,7 @@ HATCH_HEIGHT = 0.06  # FITTED
 
 TRIANGLE_BUDGET = 30000  # SPEC: yacht triangles, desktop.
 TEXTURE_BUDGET = 1024  # SPEC: largest texture, desktop.
-GLB_BUDGET_BYTES = int(1.2 * 1024 * 1024)  # SPEC: GLB total, desktop.
+GLB_BUDGET_BYTES = int(1.2 * 1024 * 1024)  # SPEC: GLB total, desktop, with the skipper.
 AO_RAYS = 32  # FITTED
 AO_DISTANCE = 1.6  # FITTED: occluders further away than this do not shade a vertex.
 AO_STRENGTH = 0.95  # FITTED

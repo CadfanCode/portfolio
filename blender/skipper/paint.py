@@ -30,6 +30,7 @@ import bpy
 from mathutils import Vector
 from mathutils.bvhtree import BVHTree
 
+from skipper import lod
 from skipper import yacht_params as P
 
 COLOUR_ATTRIBUTE = "Col"
@@ -84,15 +85,22 @@ def _hemisphere(rng: random.Random, count: int) -> list[tuple[float, float, floa
     return out
 
 
-def bake(objs: list[bpy.types.Object], occluders: list[bpy.types.Object]) -> None:
+def bake(
+    objs: list[bpy.types.Object],
+    occluders: list[bpy.types.Object],
+    ao: bool = True,
+) -> None:
     """Write paint * ambient occlusion into a per-corner colour attribute.
 
     `occluders` is the geometry rays can hit, which is every yacht part that is
     solid: the hull, the deck and the cockpit, but not the logo decals nor the
-    mask lid. The seed is fixed so a rebuild is byte-identical.
+    mask lid. The seed is fixed so a rebuild is byte-identical. Thin things --
+    wire, rails, spars, the wheel -- are painted without occlusion (`ao=False`):
+    a vertex on a 9 mm rope is "occluded" by its own neighbours, and the result
+    is a black line, not contact shading.
     """
     rng = random.Random(77)
-    fan = _hemisphere(rng, P.AO_RAYS)
+    fan = _hemisphere(rng, lod.current().ao_rays)
 
     verts: list[Vector] = []
     tris: list[tuple[int, int, int]] = []
@@ -105,7 +113,7 @@ def bake(objs: list[bpy.types.Object], occluders: list[bpy.types.Object]) -> Non
         verts.extend(obj.matrix_world @ v.co for v in bm.verts)
         tris.extend(tuple(index[v.index] for v in f.verts) for f in bm.faces)
         bm.free()
-    tree = BVHTree.FromPolygons([tuple(v) for v in verts], tris)
+    tree = BVHTree.FromPolygons([tuple(v) for v in verts], tris) if ao else None
 
     for obj in objs:
         mesh = obj.data
@@ -126,15 +134,15 @@ def bake(objs: list[bpy.types.Object], occluders: list[bpy.types.Object]) -> Non
             if vi not in occlusion:
                 co = mesh.vertices[vi].co
                 n = mesh.vertices[vi].normal
-                occlusion[vi] = _occlusion(tree, co, n, fan)
+                occlusion[vi] = _occlusion(tree, co, n, fan) if ao else 1.0
             values.append(occlusion[vi])
 
         out = []
         for poly in mesh.polygons:
             base = linear_colour(_KEYS[tags[poly.index].value])
             for li in poly.loop_indices:
-                ao = values[li]
-                out.extend((base[0] * ao, base[1] * ao, base[2] * ao, 1.0))
+                shade = values[li]
+                out.extend((base[0] * shade, base[1] * shade, base[2] * shade, 1.0))
         colours.data.foreach_set("color", out)
 
 

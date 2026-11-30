@@ -14,20 +14,40 @@ the Maxi preview, so freeboard and the boot stripe can be judged against it.
 
 import os
 import sys
-from math import atan2, degrees, radians
+from math import atan2, cos, degrees, radians, sin
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import bpy  # noqa: E402
 
+def _berth() -> tuple:
+    """The camera the app will hold at the berth, in the yacht's own frame.
+
+    The viewer's eye is 1.62 m above the water and 14 m from the helm. Seen from
+    there the port side faces the camera with the bow pointing 65 degrees to the
+    left of the view axis -- so the boat is angled, bow left and slightly away --
+    which puts the camera at the helm minus 14 m along the axis that is the bow
+    direction turned 65 degrees clockwise. The aim is raised to take in the mast.
+    """
+    helm = (0.0, -2.95)
+    a = radians(65.0)
+    axis = (sin(a), cos(a))
+    eye = (helm[0] - 14.0 * axis[0], helm[1] - 14.0 * axis[1], 1.62)
+    return (eye, (0.0, -1.0, 4.6), 20, None, 0.72)
+
+
 # name: (camera location, aim point, lens mm or None for ortho, ortho scale, aspect)
 VIEWS = {
+    "berth": _berth(),
+    "sails_full_port": ((-17.0, -2.0, 5.6), (0.0, -0.4, 6.0), 35, None, 1.1),
+    "sails_full_stbd": ((17.0, -2.0, 5.6), (0.0, -0.4, 6.0), 35, None, 1.1),
     "broadside": ((-14.0, 0.0, 1.6), (0.0, 0.0, 1.1), 50, None, 0.5),
     "broadside_stbd": ((14.0, 0.0, 1.6), (0.0, 0.0, 1.1), 50, None, 0.5),
     "port_quarter": ((-8.5, -10.0, 3.0), (0.0, 0.0, 0.9), 45, None, 0.7),
     "bow_three_quarter": ((-7.0, 11.0, 2.6), (0.0, 0.5, 0.9), 45, None, 0.7),
     "plan": ((0.0, 0.0, 20.0), (0.0, 0.0, 0.0), None, 11.0, 1.0),
     "cockpit": ((-2.4, -7.5, 3.4), (0.0, -2.6, 0.9), 40, None, 0.7),
+    "helm": ((-1.6, -5.4, 2.4), (0.0, -2.7, 1.3), 40, None, 0.7),
     "profile_ortho": ((-20.0, 0.0, 1.0), (0.0, 0.0, 1.0), None, 11.0, 0.35),
 }
 
@@ -42,11 +62,11 @@ def setup_world() -> None:
     world = bpy.data.worlds.new("preview")
     world.use_nodes = True
     bg = world.node_tree.nodes["Background"]
-    bg.inputs[0].default_value = (0.55, 0.68, 0.82, 1)
-    bg.inputs[1].default_value = 1.0
+    bg.inputs[0].default_value = (0.60, 0.74, 0.92, 1)
+    bg.inputs[1].default_value = 0.55
     bpy.context.scene.world = world
 
-    for name, energy, rot in (("key", 3.5, (55, 0, 35)), ("fill", 1.0, (70, 0, -120))):
+    for name, energy, rot in (("key", 3.2, (50, 0, 40)), ("port", 2.4, (55, 0, -140))):
         light = bpy.data.lights.new(name, type="SUN")
         light.energy = energy
         obj = bpy.data.objects.new(name, light)
@@ -55,13 +75,14 @@ def setup_world() -> None:
 
     mesh = bpy.data.meshes.new("sea")
     s = 80.0
-    mesh.from_pydata([(-s, -s, 0), (s, -s, 0), (s, s, 0), (-s, s, 0)], [], [(0, 1, 2, 3)])
+    corners = [(-s, -s, 0), (s, -s, 0), (s, s, 0), (-s, s, 0)]
+    mesh.from_pydata(corners, [], [(0, 1, 2, 3)])
     sea = bpy.data.objects.new("sea", mesh)
     mat = bpy.data.materials.new("sea")
     mat.use_nodes = True
     b = mat.node_tree.nodes["Principled BSDF"]
     b.inputs["Base Color"].default_value = (0.03, 0.17, 0.26, 1)
-    b.inputs["Roughness"].default_value = 0.2
+    b.inputs["Roughness"].default_value = 0.55
     sea.data.materials.append(mat)
     bpy.context.scene.collection.objects.link(sea)
 
@@ -83,6 +104,7 @@ def render_view(name, spec, out_dir, resolution) -> str:
     scene.camera = cam
     scene.render.resolution_x = resolution
     scene.render.resolution_y = int(resolution * aspect)
+    scene.render.resolution_percentage = 100
     path = os.path.join(out_dir, f"{name}.png")
     scene.render.filepath = path
     bpy.ops.render.render(write_still=True)
@@ -101,6 +123,15 @@ def main() -> int:
             resolution = int(args[i + 1])
 
     blend = os.path.join(project, "blender", "skipper-yacht.blend")
+    sub = "skipper"
+    only = None
+    for i, tok in enumerate(args):
+        if tok == "--blend":  # preview another build, e.g. the lo-res one
+            blend = os.path.abspath(args[i + 1])
+        elif tok == "--out":
+            sub = args[i + 1]
+        elif tok == "--only":
+            only = args[i + 1].split(",")
     if not os.path.exists(blend):
         print(f"[skipper preview] no build at {blend} -- run the skipper build first")
         return 1
@@ -108,14 +139,19 @@ def main() -> int:
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_EEVEE"
     scene.render.image_settings.file_format = "PNG"
+    # 'Standard', not AgX or Filmic: the brand hexes have to come out as written.
+    scene.view_settings.view_transform = "Standard"
+    scene.view_settings.look = "None"
     # The mask lid is a depth occluder in the app; hide it so the well is visible.
     if "mask_lid" in bpy.data.objects:
         bpy.data.objects["mask_lid"].hide_render = True
     setup_world()
 
-    out_dir = os.path.join(project, "blender", "renders", "skipper")
+    out_dir = os.path.join(project, "blender", "renders", sub)
     os.makedirs(out_dir, exist_ok=True)
     for name, spec in VIEWS.items():
+        if only and name not in only:
+            continue
         print(f"[skipper preview] wrote {render_view(name, spec, out_dir, resolution)}")
     return 0
 

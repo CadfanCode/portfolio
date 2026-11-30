@@ -6,6 +6,10 @@ One is the livery: a white Principled BSDF multiplied by the per-corner colour
 the stripes, windows, teak and baked occlusion cost no texture memory at all.
 One is the logo, an alpha-blended decal. One is the lid's, which the app swaps
 for a depth-only material and which exists here so the node is not unlit grey.
+The fourth is the sail cloth: a small generated weave-and-seam tile, with a little
+emission so a sail with the sun behind it glows as cloth does instead of going
+black. The logo material is shared by the hull and the sails, so the same image
+is in memory once.
 
 The logo is resampled in numpy rather than with Blender's own image scaler. The
 captured PNG is 2631 px wide and the texture budget is 1024; Blender scales
@@ -19,10 +23,11 @@ import os
 import bpy
 import numpy as np
 
-from skipper import paint
+from skipper import lod, paint, textures
 from skipper import yacht_params as P
 
-LOGO_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "refs", "skepparklar-logo.png")
+HERE = os.path.dirname(os.path.abspath(__file__))
+LOGO_PATH = os.path.join(HERE, "refs", "skepparklar-logo.png")
 
 
 def _area_resample(a: np.ndarray, axis: int, n: int) -> np.ndarray:
@@ -49,7 +54,7 @@ def load_logo() -> bpy.types.Image:
     px = px.reshape(h, w, 4)
     bpy.data.images.remove(src)
 
-    new_w = P.LOGO_TEXTURE_WIDTH
+    new_w = lod.current().logo_px
     new_h = max(1, round(h * new_w / w))
     premult = px.copy()
     premult[..., :3] *= premult[..., 3:4]
@@ -107,13 +112,48 @@ def mask() -> bpy.types.Material:
     return m
 
 
+def cloth_image() -> bpy.types.Image:
+    px = lod.current().cloth_px
+    image = bpy.data.images.new("sail_cloth", px, px, alpha=False)
+    image.colorspace_settings.name = "sRGB"
+    image.pixels.foreach_set(np.ascontiguousarray(textures.sail_cloth(px)).ravel())
+    image.pack()
+    return image
+
+
+def sail() -> bpy.types.Material:
+    m, bsdf = _material("yacht_sail")
+    tree = m.node_tree
+    tex = tree.nodes.new("ShaderNodeTexImage")
+    tex.image = cloth_image()
+    tex.interpolation = "Linear"
+    tex.extension = "REPEAT"
+    tree.links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+    bsdf.inputs["Roughness"].default_value = 0.9
+    bsdf.inputs["Emission Color"].default_value = (1.0, 1.0, 1.0, 1.0)
+    bsdf.inputs["Emission Strength"].default_value = 0.14
+    return m
+
+
+SAIL_NODES = ("mainsail_port", "mainsail_stbd", "jib_port", "jib_stbd")
+
+
 def apply(built: dict[str, bpy.types.Object]) -> None:
     paint_m, logo_m, mask_m = livery(), logo(load_logo()), mask()
+    sail_m = sail()
     for name, obj in built.items():
+        # Clearing the slots resets every face's material index; keep them.
+        slots = [p.material_index for p in obj.data.polygons]
         obj.data.materials.clear()
         if name.startswith("hull_logo"):
             obj.data.materials.append(logo_m)
         elif name == "mask_lid":
             obj.data.materials.append(mask_m)
+        elif name in SAIL_NODES:
+            # Slot 0 is the cloth, slot 1 the logo decal (see sails.py).
+            obj.data.materials.append(sail_m)
+            obj.data.materials.append(logo_m)
         else:
             obj.data.materials.append(paint_m)
+        if name in SAIL_NODES:
+            obj.data.polygons.foreach_set("material_index", slots)
