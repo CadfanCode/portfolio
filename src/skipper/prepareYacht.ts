@@ -1,0 +1,89 @@
+import { FrontSide, MeshBasicMaterial, Quaternion } from 'three'
+import type { Group, Material, Mesh, Object3D } from 'three'
+import { materialsOf } from './dispose'
+import { ditherFade } from './ditherFade'
+import { bakeToRoot, moveFlutterAttribute, patchSail } from './sailMaterial'
+import type { YachtParts } from './Yacht'
+
+// Draws before the sea (render order 0), so the sea's depth test is made against
+// the hull and, through the lid, against the cockpit's opening.
+const YACHT_ORDER = -3
+const LID_ORDER = -2
+
+/** Which of the app's parts a node belongs to, by the authored name or any ancestor's. */
+function kindOf(o: Object3D, root: Object3D): 'sail' | 'lid' | 'wheel' | 'solid' {
+  for (let n: Object3D | null = o; n && n !== root; n = n.parent) {
+    const name = n.name.toLowerCase()
+    if (name.startsWith('mainsail') || name.startsWith('jib') || name.startsWith('sails')) return 'sail'
+    if (name.startsWith('mask_lid')) return 'lid'
+    if (name.startsWith('wheel')) return 'wheel'
+  }
+  return 'solid'
+}
+
+/**
+ * Readies the loaded yacht for the scene: render order, no raycasting, fade and
+ * flutter shaders, a depth-only lid. Idempotent, because the loader hands back the
+ * same cached graph to a StrictMode remount.
+ */
+export function prepareYacht(root: Group): YachtParts {
+  const cached = root.userData.skipperParts as YachtParts | undefined
+  if (cached) return cached
+  // Original material to the one the mesh now uses: meshes share materials, and so must their patched copies.
+  const patchedOf = new Map<Material, Material>()
+  let wheel: Object3D | null = null
+  let lid: Object3D | null = null
+  let boom: Object3D | null = null
+
+  root.traverse((o) => {
+    const name = o.name.toLowerCase()
+    if (!wheel && name.startsWith('wheel')) wheel = o
+    if (!lid && name.startsWith('mask_lid')) lid = o
+    if (!boom && name.startsWith('boom')) boom = o
+    const mesh = o as Mesh
+    if (!mesh.isMesh) return
+    // `raycast` on a parent group does not reach its children, so each mesh opts out.
+    mesh.raycast = () => {}
+    mesh.castShadow = false
+    mesh.receiveShadow = false
+    mesh.frustumCulled = false
+    const kind = kindOf(mesh, root)
+    mesh.renderOrder = kind === 'lid' ? LID_ORDER : YACHT_ORDER
+
+    if (kind === 'lid') {
+      if (!(mesh.material instanceof MeshBasicMaterial && !mesh.material.colorWrite)) {
+        mesh.material = new MeshBasicMaterial({ colorWrite: false })
+      }
+      return
+    }
+    if (kind === 'sail') {
+      bakeToRoot(mesh, root)
+      moveFlutterAttribute(mesh.geometry)
+    }
+    const patched = materialsOf(mesh).map((m) => {
+      const seen = patchedOf.get(m)
+      if (seen) return seen
+      // The logo's material is shared with the hull panels, and only the sail's copy may drop vertex colours.
+      const mat = kind === 'sail' ? m.clone() : m
+      if (kind === 'sail') {
+        ;(mat as Material & { vertexColors: boolean }).vertexColors = false
+        // Each face of the sail is seen from its own side only; the mirrored tack relies on it.
+        mat.side = FrontSide
+        ditherFade(mat, 'sail', patchSail)
+      } else {
+        ditherFade(mat, 'solid')
+      }
+      // A blended decal still has to write depth, or the sky behind it paints over the logo.
+      if (mat.transparent) mat.depthWrite = true
+      patchedOf.set(m, mat)
+      return mat
+    })
+    mesh.material = Array.isArray(mesh.material) ? patched : patched[0]
+  })
+
+  const w = wheel as Object3D | null
+  const parts: YachtParts = { root, wheel: w, wheelBase: w ? w.quaternion.clone() : new Quaternion(), lid, boom }
+  root.userData.skipperParts = parts
+  return parts
+}
+

@@ -1,0 +1,45 @@
+import type { Material, WebGLProgramParametersWithUniforms } from 'three'
+
+/**
+ * How much of the yacht and the skipper is there, 0 to 1, shared by every
+ * material that went through `ditherFade`. One uniform object rather than one per
+ * shader because the whole vessel dissolves as one, so a single write a frame
+ * moves all of it.
+ */
+export const fadeUniform = { value: 1 }
+
+/**
+ * A screen-door fade: below `uFade` a fragment survives and above it is
+ * discarded, by interleaved gradient noise on the pixel's own coordinates. The
+ * point is that nothing becomes `transparent`, so the yacht stays in the opaque
+ * pass with its depth intact, and the depth mask that keeps the sea out of the
+ * cockpit keeps working while the hull dissolves in over 160 m of haze.
+ */
+const DISCARD = /* glsl */ `
+  uniform float uFade;
+  float ditherNoise() {
+    return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  }
+`
+
+type ShaderPatch = (shader: WebGLProgramParametersWithUniforms) => void
+
+/**
+ * Patches the material to dissolve with `fadeUniform`, running `extend` on the
+ * same shader first when the material wants its own patch too (the sails).
+ *
+ * `key` names the variant: the program cache key must be stable and different
+ * from a plain material's, or three.js would share one program between a patched
+ * and an unpatched material and the patch would silently go missing on one.
+ */
+export function ditherFade(material: Material, key: string, extend?: ShaderPatch): void {
+  material.onBeforeCompile = (shader) => {
+    extend?.(shader)
+    shader.uniforms.uFade = fadeUniform
+    shader.fragmentShader = shader.fragmentShader
+      .replace('void main() {', `${DISCARD}\nvoid main() {`)
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\n  if (ditherNoise() > uFade) discard;')
+  }
+  material.customProgramCacheKey = () => `skipper-fade-${key}`
+  material.needsUpdate = true
+}
