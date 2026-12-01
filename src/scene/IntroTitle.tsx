@@ -6,8 +6,6 @@ import { useSceneStore } from '../state/useSceneStore'
 import { useQualityStore } from '../state/useQualityStore'
 import {
   INTRO_HOLD_START,
-  TITLE_FADE_IN_END,
-  TITLE_FADE_IN_START,
   TITLE_FADE_OUT_END,
   TITLE_FADE_OUT_START,
   TITLE_HEIGHT,
@@ -128,7 +126,7 @@ const fragmentShader = /* glsl */ `
 
 /**
  * The title card for the opening's new hold beat: the camera hangs near-level
- * in the cloud tops and this fades in, holds, and fades out ahead of it. A
+ * in the cloud tops and this holds, then fades out ahead of it. A
  * single canvas-texture plane rather than drei's `Text`: troika fetches its
  * font from a CDN, and a baked canvas is the cheap-effect this project
  * prefers for text that never changes at runtime (see `IntroClouds` for the
@@ -142,9 +140,11 @@ const fragmentShader = /* glsl */ `
  * reaches ~0.96 opacity at the hold's altitude — without outranking it here,
  * the card would be invisible under the whiteout for the whole beat.
  *
- * Renders nothing outside the `'holding'`/`'playing'` phases, so it costs
- * nothing before the hold starts or after the intro is `'done'` — same
- * contract as `IntroClouds`.
+ * It opens at full opacity because it is the second half of a handover: the
+ * boot title in `index.html` is the same card, drawn in CSS before any
+ * JavaScript has run, and `IntroVeil` fades it out over this one. Renders
+ * nothing once the intro is `'done'`, and is invisible while `'pending'` — same
+ * contract as `IntroClouds` after the hold.
  */
 export function IntroTitle() {
   const intro = useSceneStore((s) => s.intro)
@@ -154,8 +154,14 @@ export function IntroTitle() {
 
   const material = useRef<ShaderMaterial>(null)
   const mesh = useRef<Mesh>(null)
-  /** Seconds into the hold beat, accumulated locally rather than read off the rig — the rig's own `holdElapsed` is private to `CameraRig`. */
+  /**
+   * Seconds into the hold beat since this component first saw it, accumulated
+   * locally rather than read off the rig — the rig's own `holdElapsed` is
+   * private to `CameraRig`. Added to the store's `holdHead` below, the same
+   * number the rig opens its own clock at, so the two agree to the frame.
+   */
   const elapsed = useRef(0)
+  const holdHead = useSceneStore((s) => s.holdHead)
 
   // The card's orientation never changes, so it is computed once via a scratch
   // Object3D rather than tracked as state. `lookAt` is all that is needed and
@@ -179,12 +185,22 @@ export function IntroTitle() {
     const ctx = canvas.getContext('2d')
     if (ctx) {
       ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT)
-      ctx.textBaseline = 'middle'
+      ctx.textBaseline = 'alphabetic'
       ctx.fillStyle = '#ffffff'
 
       // Both lines are drawn glyph by glyph: canvas 2D has no `letter-spacing`.
       // Returns the width it drew, so the rule below can be sized off the name.
-      const drawTracked = (text: string, spacing: number, y: number) => {
+      //
+      // `y` is the line's vertical centre, and it is found from the font's own
+      // ascent and descent rather than by asking for `textBaseline = 'middle'`.
+      // That is the same arithmetic a CSS line box does, which is what lets the
+      // boot title in `index.html` land on exactly these pixels; `'middle'` is
+      // left to the browser's reading of the em square and came out a different
+      // distance from it on every font, a dozen pixels on the name.
+      const drawTracked = (text: string, spacing: number, centreY: number, fontPx: number) => {
+        const metrics = ctx.measureText('Hg')
+        const lift = (metrics.fontBoundingBoxAscent - metrics.fontBoundingBoxDescent) / 2
+        const y = centreY + (Number.isFinite(lift) ? lift : fontPx * 0.35)
         const widths = [...text].map((ch) => ctx.measureText(ch).width)
         const total = widths.reduce((sum, w) => sum + w, 0) + spacing * (text.length - 1)
         let x = CANVAS_WIDTH / 2 - total / 2
@@ -215,7 +231,7 @@ export function IntroTitle() {
         )
       }
       while (fitName() > CANVAS_WIDTH * 0.88 && nameSize > 80) nameSize -= 10
-      const nameWidth = drawTracked(name, NAME_SPACING, CANVAS_HEIGHT * 0.36)
+      const nameWidth = drawTracked(name, NAME_SPACING, CANVAS_HEIGHT * 0.36, nameSize)
 
       // The rule, thick enough to belong to the heavier type above it. Sits
       // clear of the name's baseline (~y 456 at the default size) rather than
@@ -227,7 +243,7 @@ export function IntroTitle() {
       // credit line rather than a second heading, but bold and half again the
       // size it was — at 55 m even this is only ~45 px tall on a 1080p screen.
       ctx.font = `700 80px ${FONT_STACK}`
-      drawTracked(TITLE_LINES.subtitle.toUpperCase(), 22, CANVAS_HEIGHT * 0.67)
+      drawTracked(TITLE_LINES.subtitle.toUpperCase(), 22, CANVAS_HEIGHT * 0.67, 80)
     }
 
     const tex = new CanvasTexture(canvas)
@@ -246,7 +262,8 @@ export function IntroTitle() {
   const uniforms = useMemo(
     () => ({
       uMask: { value: texture },
-      uOpacity: { value: 0 },
+      // Full from the first frame it can be seen — see the hold branch below.
+      uOpacity: { value: 1 },
       uTime: { value: 0 },
     }),
     [texture],
@@ -272,11 +289,17 @@ export function IntroTitle() {
       mesh.current.scale.setScalar(scale)
     }
 
+    // Parked at full opacity until the hold starts; without this the safety
+    // net below would fade it out before it was ever seen.
+    if (intro === 'pending') return
+
     if (intro === 'holding') {
       elapsed.current += delta
-      const fadeIn = smoothstep(TITLE_FADE_IN_START, TITLE_FADE_IN_END, elapsed.current)
-      const fadeOut = 1 - smoothstep(TITLE_FADE_OUT_START, TITLE_FADE_OUT_END, elapsed.current)
-      mat.uniforms.uOpacity.value = fadeIn * fadeOut
+      // No fade in: the boot title in `index.html` is already on screen at the
+      // card's own place and size, and fades away over this one at full
+      // opacity — see `IntroVeil`.
+      mat.uniforms.uOpacity.value =
+        1 - smoothstep(TITLE_FADE_OUT_START, TITLE_FADE_OUT_END, holdHead + elapsed.current)
       return
     }
 
@@ -287,11 +310,15 @@ export function IntroTitle() {
     mat.uniforms.uOpacity.value = Math.max(mat.uniforms.uOpacity.value - delta / SKIP_FADE_OUT, 0)
   })
 
-  if (intro !== 'holding' && intro !== 'playing') return null
+  if (intro === 'done') return null
 
   return (
+    // Mounted (but invisible) while `'pending'` so `ShaderWarmup` finds its
+    // material and texture and the first visible frame of the title is not
+    // also the one that links its shader.
     <mesh
       ref={mesh}
+      visible={intro !== 'pending'}
       position={titlePosition}
       quaternion={quaternion}
       renderOrder={1000}

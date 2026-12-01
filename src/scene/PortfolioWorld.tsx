@@ -14,6 +14,7 @@ import { Archipelago } from './archipelago/Archipelago'
 import { boatWorldInverse, worldFrameQuat } from './water/boatPose'
 import { useQualityStore } from '../state/useQualityStore'
 import { useSceneStore } from '../state/useSceneStore'
+import { AfterIntro } from './AfterIntro'
 import { Boat } from './Boat'
 import { BookSpines } from './BookSpines'
 import { Cabin } from './Cabin'
@@ -340,7 +341,9 @@ export function PortfolioWorld() {
             the boat, one of the owner's dogs, ridden with the hull like
             everything else fixed to the joinery. See CabinPictures.tsx for why
             they're deliberately not a matched pair. */}
-        <CabinPictures />
+        <AfterIntro>
+          <CabinPictures />
+        </AfterIntro>
         <Whiteboard />
         {/* Polly, the guide character — perched on deck, so a sibling of
             `Boat` here rather than a new exhibit; see `parrot/`. */}

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useSceneStore } from '../../state/useSceneStore'
 import { usePointerSelect } from '../usePointerSelect'
+import { useAfterIntro } from '../useAfterIntro'
 import { EXHIBITS } from './registry'
 import type { Exhibit } from './types'
 
@@ -37,6 +38,13 @@ function ExhibitHotspot({ exhibit }: { exhibit: Exhibit }) {
  * right now, and keeps the active exhibit's `Scene` mounted through its exit.
  */
 export function Exhibits() {
+  // Once the flight is over and the thread is idle, let every exhibit begin
+  // fetching what it will need. See `Exhibit.preload`.
+  const afterIntro = useAfterIntro()
+  useEffect(() => {
+    if (afterIntro) for (const exhibit of EXHIBITS) exhibit.preload?.()
+  }, [afterIntro])
+
   const scene = useSceneStore((s) => s.scene)
   const focus = useSceneStore((s) => s.focus)
   const activeExhibitId = useSceneStore((s) => s.activeExhibitId)

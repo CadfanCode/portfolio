@@ -53,4 +53,13 @@ export type Exhibit = {
   Scene?: ComponentType<ExhibitSceneProps>
   /** The panel body, rendered as DOM outside the Canvas. */
   Content?: ComponentType
+  /**
+   * Starts downloading anything the exhibit needs that is not already in the
+   * boat's own GLB. <Exhibits /> calls it once, when the opening flight has
+   * landed and the main thread is idle, so a visitor who opens the exhibit
+   * later finds it ready. Optional, and an exhibit that skips it is merely
+   * loaded on demand: nothing an exhibit suspends on may be fetched at module
+   * load, where it would queue behind the boat.
+   */
+  preload?: () => void
 }

@@ -134,12 +134,6 @@ const PICTURES: readonly PictureDef[] = [
   },
 ]
 
-// Warmed the moment the module loads, same as the GLB itself — the cabin's
-// pictures suspend on first paint (see the render-unconditionally note
-// below), so their textures should already be in flight by then.
-useTexture.preload(maxi77Url)
-useTexture.preload(alysTeddyUrl)
-
 /**
  * Photographs are sRGB and `useTexture` does not say so on our behalf, which
  * left unset renders them washed out and slightly wrong in hue.
@@ -348,12 +342,12 @@ function Picture({
 
 /**
  * The two framed photographs on the main bulkhead. Not gated on
- * `scene === 'cabin'`: `useTexture` suspends, and the whole world sits
- * behind one `<Suspense fallback={null}>` in `App.tsx`, so mounting this
- * only once the cabin is reached would blank the entire scene for a frame
- * as it suspends after first paint. Rendering unconditionally instead costs
- * nothing worth noticing — the hull hides the bulkhead from outside — and
- * keeps the suspense boundary doing its job at startup instead of mid-visit.
+ * `scene === 'cabin'`, but mounted by `PortfolioWorld` inside `AfterIntro`:
+ * `useTexture` suspends, so it needs a boundary of its own rather than the
+ * world's (which it would blank for a frame, mid-visit), and it has no business
+ * downloading alongside the boat. The hull hides the bulkhead from outside, so
+ * mounting it as soon as the flight lands, rather than on arrival in the cabin,
+ * costs nothing worth noticing and means the pictures are there when it does.
  */
 export function CabinPictures() {
   return (

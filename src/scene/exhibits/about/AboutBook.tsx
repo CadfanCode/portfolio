@@ -1,4 +1,4 @@
-import { useGLTF, useTexture } from '@react-three/drei'
+import { useGLTF } from '@react-three/drei'
 import { useFrame, useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -16,15 +16,14 @@ import {
 } from 'three'
 import type { Mesh as MeshType, MeshBasicMaterial } from 'three'
 import modelUrl from '../../../assets/models/maxi77.glb?url'
-import hikingUrl from '../../../assets/textures/about/hiking.jpg?url'
-import rideThumbnailUrl from '../../../assets/textures/about/ride-thumbnail.jpg?url'
-import skiingUrl from '../../../assets/textures/about/skiing.jpg?url'
+import { handFontLoaded, loadHandFont } from '../../handFont'
 import { ABOUT_PAGES } from '../../../content/about'
 import { useQualityStore } from '../../../state/useQualityStore'
 import { prefersReducedMotion } from '../../introFlight'
 import { clamp01 } from '../../mathUtils'
 import type { ExhibitSceneProps } from '../types'
-import type { AboutPagePhotos } from './renderAboutPage'
+import { useAboutImages } from './aboutImages'
+import type { AboutImages } from './aboutImages'
 import { renderAboutPage } from './renderAboutPage'
 import { useAboutBook } from './useAboutBook'
 
@@ -150,11 +149,11 @@ type TextureBundle = {
  *  common case once the visitor has been on the page a few seconds), then
  *  falls back to `document.fonts.load` for the first-ever open. */
 function useHandFontReady(): boolean {
-  const [ready, setReady] = useState(() => document.fonts.check('700 32px "Caveat"'))
+  const [ready, setReady] = useState(handFontLoaded)
   useEffect(() => {
     if (ready) return
     let cancelled = false
-    document.fonts.load('700 32px "Caveat"').then(() => {
+    loadHandFont().then(() => {
       if (!cancelled) setReady(true)
     })
     return () => {
@@ -167,7 +166,7 @@ function useHandFontReady(): boolean {
 /**
  * Builds and memoises the six page textures, three to a side.
  *
- * Keyed on `pageScale`, `photos` and `fontReady` — not anisotropy, see the
+ * Keyed on `pageScale`, `images` and `fontReady` — not anisotropy, see the
  * note on that below. Rasterised on the main thread the moment the book
  * opens — the single largest allocation in the app, and a real failure mode
  * on a memory-starved phone — so this memo exists specifically to avoid
@@ -182,8 +181,7 @@ function useHandFontReady(): boolean {
  */
 function usePageTextures(
   pageScale: number,
-  photos: AboutPagePhotos,
-  videoThumb: HTMLImageElement,
+  images: AboutImages | null,
   fontReady: boolean,
 ): TextureBundle {
   return useMemo(() => {
@@ -192,8 +190,8 @@ function usePageTextures(
     for (let spread = 0; spread < ABOUT_PAGES.length / 2; spread++) {
       const leftPage = ABOUT_PAGES[spread * 2]
       const rightPage = ABOUT_PAGES[spread * 2 + 1]
-      const leftCanvas = renderAboutPage(leftPage, 'left', photos, videoThumb, pageScale)
-      const rightCanvas = renderAboutPage(rightPage, 'right', photos, videoThumb, pageScale)
+      const leftCanvas = renderAboutPage(leftPage, 'left', images?.photos ?? null, images?.videoThumb ?? null, pageScale)
+      const rightCanvas = renderAboutPage(rightPage, 'right', images?.photos ?? null, images?.videoThumb ?? null, pageScale)
       const leftTex = new CanvasTexture(leftCanvas)
       const rightTex = new CanvasTexture(rightCanvas)
       leftTex.colorSpace = SRGBColorSpace
@@ -207,7 +205,7 @@ function usePageTextures(
     // once the Caveat webfont finishes loading after a first-ever open (see
     // `useHandFontReady`'s doc comment for why that rebuild matters).
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageScale, photos, videoThumb, fontReady])
+  }, [pageScale, images, fontReady])
 }
 
 /**
@@ -239,30 +237,11 @@ export function AboutBook({ active, onExited }: ExhibitSceneProps) {
   // close-up budget applies unconditionally — no branching on `focus` needed.
   const pageScale = useQualityStore((s) => s.settings.focus.pageScale)
   const anisotropy = useQualityStore((s) => s.settings.textures.detailAnisotropy)
-  const photoTextures = useTexture({
-    hiking: hikingUrl,
-    skiing: skiingUrl,
-    rideThumbnail: rideThumbnailUrl,
-  })
-  const photos = useMemo<AboutPagePhotos>(
-    () => ({
-      // TextureLoader's `.image` is always an HTMLImageElement for a
-      // standard raster load — the type stays generic on `Texture` to also
-      // cover video/canvas sources, which don't apply here.
-      hiking: photoTextures.hiking.image as HTMLImageElement,
-      skiing: photoTextures.skiing.image as HTMLImageElement,
-    }),
-    // Individual textures, not the `photoTextures` wrapper object — drei's
-    // cache guarantees the same URL resolves to the same `Texture` instance
-    // across renders, but says nothing about the identity of the plain
-    // object `useTexture` wraps them in, and that object is what this memo
-    // must not spuriously rebuild on (each rebuild re-rasterises every
-    // page — see `usePageTextures`'s own doc comment on why that's costly).
-    [photoTextures.hiking, photoTextures.skiing],
-  )
-  const videoThumb = photoTextures.rideThumbnail.image as HTMLImageElement
+  // Null until the photos have downloaded, and the book does not wait for them:
+  // it opens with empty frames and repaints when they land.
+  const images = useAboutImages()
   const fontReady = useHandFontReady()
-  const textures = usePageTextures(pageScale, photos, videoThumb, fontReady)
+  const textures = usePageTextures(pageScale, images, fontReady)
   useEffect(() => {
     return () => {
       textures.left.forEach((t) => t.dispose())
@@ -557,4 +536,3 @@ export function AboutBook({ active, onExited }: ExhibitSceneProps) {
   )
 }
 
-useTexture.preload([hikingUrl, skiingUrl, rideThumbnailUrl])

@@ -35,7 +35,9 @@ function App() {
           why that slot and not one of the corners already in use. */}
       <ComingSoonToast />
       {/* Above the exhibit backdrop and the corner chrome — it has to hide the
-          blank canvas behind everything while the boat GLB is still loading. */}
+          blank canvas behind everything while the boat GLB is still loading.
+          The title the visitor actually reads there is the static one in
+          `index.html`, over this; this ends it. See `IntroVeil.tsx`. */}
       <IntroVeil />
     </>
   )

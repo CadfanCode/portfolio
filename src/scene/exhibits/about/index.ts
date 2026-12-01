@@ -1,5 +1,6 @@
 import type { Exhibit } from '../types'
 import { AboutBook } from './AboutBook'
+import { preloadAboutImages } from './aboutImages'
 import { AboutChrome } from './AboutChrome'
 
 /**
@@ -16,4 +17,5 @@ export const about: Exhibit = {
   focus: 'books',
   Scene: AboutBook,
   Content: AboutChrome,
+  preload: () => void preloadAboutImages().catch(() => {}),
 }

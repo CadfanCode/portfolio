@@ -8,6 +8,7 @@ import sailboatAUrl from '../../assets/models/traffic/sailboat-a.glb?url'
 import sailboatBUrl from '../../assets/models/traffic/sailboat-b.glb?url'
 import steamerUrl from '../../assets/models/traffic/steamer.glb?url'
 import tugUrl from '../../assets/models/traffic/tug.glb?url'
+import { AfterIntro } from '../AfterIntro'
 import { sampleConditions } from '../conditions'
 import { sampleHeight } from '../water/waves'
 import { heelAngle, WIND_DEG } from '../wind'
@@ -39,8 +40,6 @@ const MODEL_URL: Record<VesselClass['id'], string> = {
   steamer: steamerUrl,
   ferry: ferryUrl,
 }
-
-for (const url of Object.values(MODEL_URL)) useGLTF.preload(url)
 
 /** Beam as a fraction of length — no fleet entry carries a real beam, and a
  *  cheap ratio is all the pitch/roll finite-difference below needs to know
@@ -100,8 +99,14 @@ export function Traffic() {
 
   return (
     <>
+      {/* One boundary per hull, so a vessel whose model is still arriving does
+          not hold up the ones that already have theirs, and `AfterIntro` so
+          none of the five GLBs queue behind the boat's. Until it lifts the sea
+          is empty; vessels are far enough off that this reads as quiet water. */}
       {active.map((v) => (
-        <Vessel key={`${v.lane.id}-${v.id}`} vessel={v} wakes={wakes} />
+        <AfterIntro until="title" key={`${v.lane.id}-${v.id}`}>
+          <Vessel vessel={v} wakes={wakes} />
+        </AfterIntro>
       ))}
     </>
   )

@@ -11,13 +11,195 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&display=swap"
-      rel="stylesheet"
-    />
+    <!-- The boot title. Plain HTML and inline CSS, so the browser can paint it
+         before it has downloaded a byte of JavaScript: it is the visitor's
+         first sight of the site, and the 3D title (`IntroTitle`) takes over
+         from it at the same place and size once the boat has loaded.
+         `IntroVeil` fades it out and removes it. The numbers below are the
+         3D card's, as fractions of the card, so the two coincide:
+
+           card width   the 56 m card in a 55 m view at a 50 degree vertical fov
+                        (`viewport.ts`): 109.2svh once the frame is wider than
+                        its design aspect, 61.4vw between that and 1.08, and
+                        below 1.08 the fov is capped at 75 degrees and the card
+                        shrinks to 66.3svh / 86vw (`IntroTitle`'s own scale).
+           name         250 / 2048 of the card width, centred 36% down the card
+           rule         half the name's width, 6 / 2048 thick, 53% down
+           subtitle     80 / 2048, tracked 22 / 2048, 67% down
+
+         The 3D card is a 2:1 plane, so every vertical fraction is of half its
+         width. `introClock.test.ts` reads this file and checks its text
+         against `TITLE_LINES`.
+
+         The colours are what the 3D title looks like *on screen*, not the
+         shader's own stops: the shader's output is graded by the composer, which
+         lifts it to a mid blue, and a boot title in the shader's raw deep navy
+         would visibly lighten at the handover. They are set a step darker than
+         measured, for contrast against the haze while it is the only thing there. -->
+    <style>
+      html,
+      body {
+        background: #cfdae4;
+      }
+      #boot {
+        --card-w: min(109.2svh, 61.4vw);
+        position: fixed;
+        inset: 0;
+        z-index: 21;
+        pointer-events: none;
+        background: #cfdae4;
+        font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+        text-align: center;
+        transition: opacity 1.1s ease-out 0.15s;
+      }
+      @media (max-aspect-ratio: 108/100) {
+        #boot {
+          --card-w: min(66.3svh, 86vw);
+        }
+      }
+      #boot.boot-leaving {
+        opacity: 0;
+      }
+      .boot-card {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        width: var(--card-w);
+        height: calc(var(--card-w) / 2);
+        transform: translate(-50%, -50%);
+        animation: boot-in 0.2s ease-out both;
+      }
+      .boot-name,
+      .boot-sub {
+        position: absolute;
+        left: 50%;
+        margin: 0;
+        line-height: 1;
+        white-space: nowrap;
+        transform: translate(-50%, -50%);
+        /* The 3D card draws glyph by glyph, which cannot kern. */
+        font-kerning: none;
+      }
+      .boot-name {
+        top: 36%;
+        font-size: calc(var(--card-w) * 0.12207);
+        font-weight: 800;
+        letter-spacing: 0.024em;
+        padding-left: 0.024em;
+        color: #2f6aa8;
+      }
+      /* The rule hangs off the name so that it is half the name's width
+         whatever font the name fell back to, as it is on the 3D card. */
+      .boot-name::after {
+        content: '';
+        position: absolute;
+        left: 25%;
+        width: 50%;
+        top: calc(50% + 0.696em);
+        height: 0.024em;
+        transform: translateY(-50%);
+        background: #2f6aa8;
+      }
+      .boot-sub {
+        top: 67%;
+        font-size: calc(var(--card-w) * 0.03906);
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.275em;
+        padding-left: 0.275em;
+        color: #3a78b4;
+      }
+      .boot-hint {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: 88%;
+        margin: 0;
+        font-size: max(12px, calc(var(--card-w) * 0.022));
+        letter-spacing: 0.08em;
+        color: #36527a;
+        opacity: 0;
+        animation:
+          boot-hint-in 0.6s ease-out 1.2s both,
+          boot-hint-breathe 2.4s ease-in-out 1.8s infinite alternate;
+      }
+      .boot-leaving .boot-hint {
+        animation: boot-hint-out 0.25s ease-out both;
+      }
+      @keyframes boot-in {
+        from {
+          opacity: 0;
+        }
+      }
+      @keyframes boot-hint-in {
+        from {
+          opacity: 0;
+          transform: translateY(4px);
+        }
+        to {
+          opacity: 0.9;
+          transform: none;
+        }
+      }
+      @keyframes boot-hint-breathe {
+        from {
+          opacity: 0.9;
+          transform: none;
+        }
+        to {
+          opacity: 0.6;
+          transform: translateY(-2px);
+        }
+      }
+      @keyframes boot-hint-out {
+        to {
+          opacity: 0;
+        }
+      }
+      /* No motion for a visitor who asked for none: the hint still appears
+         at 1.2 s, as a single step rather than a tween, and the card is simply
+         there. The handover fade stays; it is a dissolve, not movement. */
+      @media (prefers-reduced-motion: reduce) {
+        .boot-card {
+          animation: none;
+        }
+        .boot-hint {
+          animation: boot-hint-show 1ms steps(1, end) 1.2s both;
+        }
+        .boot-leaving .boot-hint {
+          animation: none;
+          opacity: 0;
+        }
+      }
+      @keyframes boot-hint-show {
+        from {
+          opacity: 0;
+        }
+        to {
+          opacity: 0.9;
+        }
+      }
+    </style>
     <title>portfolio</title>
   </head>
   <body>
+    <div id="boot">
+      <div class="boot-card">
+        <div class="boot-name">Cai Birch</div>
+        <div class="boot-sub">Software Developer</div>
+        <p class="boot-hint" role="status">Setting sail…</p>
+      </div>
+    </div>
+    <!-- After the boot title, not in the head: a stylesheet in the head blocks
+         the first paint until a third-party server has answered, and the title
+         above must not wait for the handwriting font it has no use for.
+         Caveat is only drawn into canvases (see `scene/handFont.ts`), which wait for
+         it themselves. -->
+    <link
+      id="hand-font-css"
+      href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;700&display=swap"
+      rel="stylesheet"
+    />
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
