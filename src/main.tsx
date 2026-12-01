@@ -1,6 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import './index.css'
+// Before the app: the boat's download starts as its module loads, and is measured from here.
+import './bootProgress.ts'
 import App from './App.tsx'
 import { warmSoundscape } from './scene/audio/engine.ts'
 

@@ -70,6 +70,25 @@ export function patchSail(shader: WebGLProgramParametersWithUniforms): void {
     )
 }
 
+/** How far, in metres, the logo is drawn in front of the cloth it lies on. */
+const DECAL_LIFT = 0.08
+
+/**
+ * `patchSail` for the logo. The decal is cut finer than the cloth under it, so where the
+ * sail curves a flat facet of cloth stands centimetres proud of the decal, more than a
+ * depth offset can buy back with the yacht this close. Each vertex is brought toward the
+ * eye instead, along its own line of sight, so it wins the depth test without moving on screen.
+ */
+export function patchSailLogo(shader: WebGLProgramParametersWithUniforms): void {
+  patchSail(shader)
+  shader.vertexShader = shader.vertexShader.replace(
+    '#include <project_vertex>',
+    `#include <project_vertex>
+      mvPosition.xyz *= 1.0 - ${DECAL_LIFT.toFixed(3)} / max(length(mvPosition.xyz), 1.0);
+      gl_Position = projectionMatrix * mvPosition;`,
+  )
+}
+
 const IDENTITY = new Matrix4()
 const toRoot = new Matrix4()
 

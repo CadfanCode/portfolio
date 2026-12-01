@@ -13,6 +13,8 @@ import { sailUniforms } from './sailMaterial'
 export type Motion = {
   /** Metres per second. */
   speed: number
+  /** Metres from the visitor's own boat. */
+  range: number
   /** Heading change in radians per second, positive turning to port. */
   turnRate: number
   /** The smoothed tack, -1 to 1: +1 is the wind on the starboard side and the sails out to port. */
@@ -30,8 +32,6 @@ export type YachtParts = {
   boom: Object3D | null
 }
 
-/** The speed above which the sails are full and the leech barely stirs. */
-const FULL_SPEED = 3.7
 /** Wheel turned per radian-per-second of heading change, in radians. A helmsman cranks well past the rudder. */
 const WHEEL_PER_TURN = 9
 /** The wheel's slow idle correction, radians and rad/s. */
@@ -41,6 +41,8 @@ const WHEEL_IDLE_RATE = 0.5
 const WHEEL_LAG_S = 0.4
 /** The speed above which the wake is drawn. */
 const WAKE_MIN_SPEED = 0.5
+/** Metres from the visitor below which it is not: up close the flat plane reads as a plank on the waves. */
+const WAKE_MIN_RANGE = 50
 
 const AXLE = new Vector3(0, 0, 1)
 const spin = new Quaternion()
@@ -59,10 +61,8 @@ export function Yacht({ parts, motion }: { parts: YachtParts; motion: Motion }) 
     const t = state.clock.elapsedTime
 
     sailUniforms.uTime.value = t
-    // Full and quiet at speed, luffing and shaking once stopped.
-    // Head to wind in the middle of a tack, everything shakes.
-    sailUniforms.uAmp.value =
-      (0.03 + 0.16 * (1 - Math.min(motion.speed / FULL_SPEED, 1))) * (1 + 2 * luffOf(motion.tack))
+    // Full and quiet with the wind on a side; head to wind, everything shakes.
+    sailUniforms.uAmp.value = 0.04 * (1 + 4 * luffOf(motion.tack))
     const side = sideOf(motion.tack)
     sailUniforms.uSide.value = side
     if (parts.boom) parts.boom.scale.x = side
@@ -70,7 +70,7 @@ export function Yacht({ parts, motion }: { parts: YachtParts; motion: Motion }) 
     // The sea is left out of the cockpit by the lid, which is meaningless once the
     // hull is only half there: it would punch a hole in the water.
     if (parts.lid) parts.lid.visible = fadeUniform.value >= 1
-    if (wake.current) wake.current.visible = wakes && motion.speed > WAKE_MIN_SPEED
+    if (wake.current) wake.current.visible = wakes && motion.speed > WAKE_MIN_SPEED && motion.range > WAKE_MIN_RANGE
 
     if (parts.wheel) {
       const want = WHEEL_IDLE_AMP * Math.sin(t * WHEEL_IDLE_RATE) + motion.turnRate * WHEEL_PER_TURN

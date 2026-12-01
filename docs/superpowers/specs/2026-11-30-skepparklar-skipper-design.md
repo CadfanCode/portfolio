@@ -1,5 +1,12 @@
 # SkepparKlar Skipper — Design
 
+> **Amended 2026-12-01, owner's corrections.** These replace what is below where they differ:
+> the yacht no longer sails in. She lies 4 m off the port side, parallel and cockpit to
+> cockpit, from the moment the clouds part, and loads beside the boat behind the title. She
+> stays through every change of view, and the visit's clock stops while the visitor is below
+> or in a close-up. Closing the bubble gets "Ok, suit yourself landlubber! Sail safe!" before
+> she leaves. The weather gate, the two berths and the arrival path are gone.
+
 Date: 2026-11-30
 Status: approved 2026-11-30, plan written
 

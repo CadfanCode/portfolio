@@ -9,16 +9,31 @@ export type ClampedBubble = {
 }
 
 /**
- * Keeps a screen-space box inside the viewport. `p` is the box's wanted top-left
- * corner. A point behind the camera projects mirrored through the screen centre,
- * so its x says the wrong side: he is pinned to the opposite edge, which is the
- * way the visitor would turn to find him.
+ * Where a camera-space point lands on screen, in ndc, with a point outside the view to
+ * the side brought to the edge the visitor would turn toward to find it. A plain
+ * projection blows up as the point comes abeam and mirrors once it is behind; holding
+ * its depth to at least that of the frame's own side edge does neither, and is continuous
+ * as he leaves the frame. `off` is the side he is out of view on, or null.
+ */
+export function projectClamped(
+  p: { x: number; y: number; z: number },
+  tanV: number,
+  aspect: number,
+): { x: number; y: number; off: 'left' | 'right' | null } {
+  const edge = Math.abs(p.x) / (tanV * aspect)
+  const off = -p.z >= edge ? null : p.x < 0 ? 'left' : 'right'
+  const depth = Math.max(-p.z, edge, 1e-3)
+  return { x: p.x / (depth * tanV * aspect), y: p.y / (depth * tanV), off }
+}
+
+/**
+ * Keeps a screen-space box inside the viewport. `p` is the box's wanted top-left corner.
  *
  * A box wider than `view - 2 * pad` pins to `pad` and overflows on the right,
  * because losing the end of a sentence is better than losing the start.
  */
 export function clampBubble(
-  p: { x: number; y: number; behind: boolean },
+  p: { x: number; y: number },
   box: { w: number; h: number },
   view: { w: number; h: number },
   pad: number,
@@ -28,10 +43,7 @@ export function clampBubble(
 
   let x = p.x
   let side: ClampedBubble['side'] = null
-  if (p.behind) {
-    x = p.x + box.w / 2 < view.w / 2 ? maxX : pad
-    side = x === pad ? 'left' : 'right'
-  } else if (x < pad) {
+  if (x < pad) {
     x = pad
     side = 'left'
   } else if (x > maxX) {

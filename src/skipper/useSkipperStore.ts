@@ -1,8 +1,25 @@
 import { create } from 'zustand'
+import { prefersReducedMotion } from '../scene/introFlight'
 import { SKIPPER, pickLine, readMode } from './config'
 import type { SkipperLine } from './config'
-import { INITIAL, step } from './machine'
+import { INITIAL, NO_VISIT, step } from './machine'
 import type { SkipperEvent, SkipperState } from './machine'
+import { makeSession } from './session'
+
+const mode = typeof window === 'undefined' ? 'on' : readMode(window.location.search)
+
+/** The once-per-session memory, shared by the visit and the reduced-motion banner. */
+export const session = makeSession(() => sessionStorage)
+
+/** Visits the once-per-session gate does not apply to. */
+export const FORCED = SKIPPER.force || mode === 'force'
+
+/**
+ * Whether this page load gets the yacht at all, decided once and before anything is
+ * fetched, so a visitor who will not see him neither downloads nor waits for him.
+ */
+export const VISIT_ALLOWED =
+  typeof window !== 'undefined' && SKIPPER.enabled && mode !== 'off' && !prefersReducedMotion() && (FORCED || !session.seen())
 
 /**
  * The machine's state as it is right now, stepped every frame by `SkipperMount`.
@@ -11,7 +28,7 @@ import type { SkipperEvent, SkipperState } from './machine'
  * the published copy in the store below, which only moves when something they
  * can see does.
  */
-let live: SkipperState = INITIAL
+let live: SkipperState = VISIT_ALLOWED ? INITIAL : NO_VISIT
 
 /** The live per-frame state, for `useFrame` callbacks. Never subscribe to this; it is not reactive. */
 export const getLiveSkipper = (): SkipperState => live
@@ -35,7 +52,7 @@ export const getSpeechS = (): number | null => speechOverride
 type SkipperStore = {
   /**
    * The state as of the last *published* change of `phase`, `seen` or `farewell`.
-   * Its `t` and `awayS` are stale by design; read `getLiveSkipper()` for those.
+   * Its `t` is stale by design; read `getLiveSkipper()` for that.
    */
   state: SkipperState
   /** The line he will say. Chosen once per page load, so a remount cannot reroll it. */
@@ -51,15 +68,26 @@ type SkipperStore = {
  * in the pure modules: `pickLine` takes it injected so it stays testable.
  */
 export const useSkipperStore = create<SkipperStore>((set) => ({
-  state: INITIAL,
+  state: live,
   line: pickLine(SKIPPER.lines, Math.random),
-  mode: typeof window === 'undefined' ? 'on' : readMode(window.location.search),
+  mode,
   send: (e) => {
     const next = step(live, e, SKIPPER.timings)
     const prev = live
     live = next
-    if (next.phase !== prev.phase || next.seen !== prev.seen || next.farewell !== prev.farewell || next.loaded !== prev.loaded) {
+    if (next.phase !== prev.phase || next.seen !== prev.seen || next.farewell !== prev.farewell) {
       set({ state: next })
     }
   },
 }))
+
+/** Resolves once his models are ready to be drawn, or will never be. At once where there is no visit. */
+export const skipperSettled = (): Promise<void> =>
+  new Promise((resolve) => {
+    if (live.phase !== 'loading') return resolve()
+    const stop = useSkipperStore.subscribe(({ state }) => {
+      if (state.phase === 'loading') return
+      stop()
+      resolve()
+    })
+  })

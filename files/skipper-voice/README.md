@@ -8,6 +8,7 @@ Raw recordings of the skipper's lines, one file per line, named by its id:
 | `licence.*` | Oi! You there! Still sailing without a licence? ... |
 | `learned.*` | I learned everything I know on SkepparKlar. ... |
 | `courses.*` | Förarintyg, Kustskepparintyg, VHF... |
+| `landlubber.*` | Ok, suit yourself landlubber! Sail safe! |
 
 Any of `wav m4a mp3 ogg flac aac webm opus` works. Then run:
 
