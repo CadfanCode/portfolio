@@ -4,6 +4,7 @@ import { IntroVeil } from './IntroVeil'
 import { ParrotChatDock } from './parrot'
 import { SoundToggle } from './SoundToggle'
 import { ComingSoonToast } from './ComingSoonToast'
+import { SkipperBanner } from './skipper/SkipperBanner'
 import { ExhibitOverlay } from './scene/exhibits/ExhibitOverlay'
 import './App.css'
 
@@ -34,6 +35,7 @@ function App() {
           table, VHF, About Me). Top-centre — see `ComingSoonToast.tsx` for
           why that slot and not one of the corners already in use. */}
       <ComingSoonToast />
+      <SkipperBanner />
       {/* Above the exhibit backdrop and the corner chrome — it has to hide the
           blank canvas behind everything while the boat GLB is still loading.
           The title the visitor actually reads there is the static one in

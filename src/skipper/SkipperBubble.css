@@ -1,0 +1,61 @@
+/* Positioned by drei's <Html>, whose wrapper is `pointer-events: none` so the
+   scene stays draggable around the balloon; only the card takes the mouse. The
+   wrapper's top-left is the box's top-left (see `calculatePosition`). */
+.skipper-bubble {
+  position: relative;
+  width: max-content;
+  transform-origin: 50% 100%;
+  animation: skipper-bubble-in 0.18s ease-out both;
+}
+
+/* The tail, in two triangles: an ink one underneath and a slightly smaller
+   white one on top, which also hides the card's bottom border where it joins.
+   Hidden whenever the box has been pushed off him, because it would point at
+   nothing. */
+.skipper-bubble::before,
+.skipper-bubble::after {
+  content: '';
+  position: absolute;
+  left: var(--tail-x, 50%);
+  width: 0;
+  height: 0;
+  border-style: solid;
+  border-color: transparent;
+  pointer-events: none;
+}
+
+.skipper-bubble::before {
+  bottom: -20px;
+  margin-left: -16px;
+  border-width: 22px 16px 0;
+  border-top-color: #0b1b2b;
+}
+
+.skipper-bubble::after {
+  bottom: -15px;
+  margin-left: -11px;
+  border-width: 18px 11px 0;
+  border-top-color: #fff;
+}
+
+.skipper-bubble[data-clamped='true']::before,
+.skipper-bubble[data-clamped='true']::after {
+  display: none;
+}
+
+@keyframes skipper-bubble-in {
+  from {
+    opacity: 0;
+    transform: scale(0.8);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skipper-bubble {
+    animation: none;
+  }
+}

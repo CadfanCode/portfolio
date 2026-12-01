@@ -33,6 +33,7 @@ import { ParrotAssistant } from '../parrot'
 import { QualityMonitor } from './QualityMonitor'
 import { Soundscape } from './Soundscape'
 import { Traffic } from './traffic/Traffic'
+import { SkipperMount } from '../skipper'
 import { Weather } from './Weather'
 import { sampleConditions } from './conditions'
 import { Exhibits } from './exhibits/Exhibits'
@@ -300,6 +301,7 @@ export function PortfolioWorld() {
         <OceanFar />
         <Archipelago />
         <Traffic />
+        <SkipperMount />
       </group>
       <group ref={boatFrame}>
         <Boat />

@@ -9,6 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
+    "skipper:voice": "bash scripts/skipper-voice.sh",
     "model:build": "flatpak run org.blender.Blender -b --factory-startup --python \"$PWD/blender/build.py\" -- --project \"$PWD\"",
     "model:verify": "flatpak run org.blender.Blender -b --factory-startup --python \"$PWD/blender/verify.py\" -- --project \"$PWD\"",
     "model:preview": "flatpak run org.blender.Blender -b --factory-startup --python \"$PWD/blender/preview.py\" -- --project \"$PWD\"",

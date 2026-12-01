@@ -26,3 +26,12 @@
   licensed [CC-BY 3.0](https://creativecommons.org/licenses/by/3.0/), via
   [Poly Pizza](https://poly.pizza/m/cPiY_8RZMHE). Mesh unmodified; scaled and
   oriented at runtime by `src/scene/traffic/normalise.ts`.
+- **Skipper body** (`blender/skipper/refs/body-base.glb`, built into
+  `src/assets/models/skipper/skipper-*.glb`) — a MakeHuman base mesh and targets,
+  generated with the [MPFB](https://static.makehumancommunity.org/mpfb.html)
+  Blender add-on, which the MakeHuman Community releases under
+  [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Attribution is not
+  required; credit is given anyway. The body is reduced and rigged by
+  `blender/skipper/body.py` and dressed, textured and animated by
+  `blender/skipper/character.py`, so the committed mesh is the only part of it that
+  came from MPFB.

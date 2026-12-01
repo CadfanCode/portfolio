@@ -58,6 +58,8 @@ import materials  # noqa: E402
 import params  # noqa: E402
 import rig  # noqa: E402
 import sails  # noqa: E402
+import skipper  # noqa: E402
+from skipper import export as skipper_export  # noqa: E402
 from lib.mesh import reset_scene  # noqa: E402
 
 
@@ -83,6 +85,8 @@ def main() -> int:
     opts = parse_args(sys.argv)
     if opts["target"] == "archipelago":
         return build_archipelago(opts["project"])
+    if opts["target"] == "skipper":
+        return skipper.build_target(opts["project"])
     return build_boat(opts["project"], opts["glb"], opts["raw"])
 
 
