@@ -10,6 +10,7 @@ preloaded by absolute path with `RTLD_GLOBAL`. The app must register a
 `MeshoptDecoder` on its GLTFLoader to read the result.
 """
 
+import contextlib
 import ctypes
 import os
 
@@ -89,6 +90,40 @@ def join_for_export(built: dict[str, bpy.types.Object]) -> list[bpy.types.Object
     ]
 
 
+@contextlib.contextmanager
+def _second_material_keeps_colour():
+    """Work around Blender 5.2's glTF exporter flattening a second material's colour.
+
+    With `export_vertex_color="ACTIVE"` the exporter records which materials use
+    COLOR_0, but every material after the first is recorded under the colour
+    attribute's *name* ("ColCol") instead of "COLOR_0", so the check that follows
+    takes it for a material that does not use the attribute and overwrites its
+    colours with 1. On the sails that was the logo decal, whose flutter weight
+    (COLOR_0.r) shipped as a flat 1. The wrapper repairs the record just before the
+    colours are written; it changes nothing when the record is already right.
+    """
+    from io_scene_gltf2.blender.exp.primitive_extract import PrimitiveCreator
+
+    name = "_PrimitiveCreator__manage_color_attributes"
+    original = getattr(PrimitiveCreator, name)
+
+    def repaired(self):
+        keys = {
+            vc["color"] + (vc["alpha"] or ""): vc["gltf_name"]
+            for vc in self.vc_infos
+            if not vc["forced"]
+        }
+        for idx, used in list(self.material_idxs_using_vc.items()):
+            self.material_idxs_using_vc[idx] = keys.get(used, used)
+        return original(self)
+
+    setattr(PrimitiveCreator, name, repaired)
+    try:
+        yield
+    finally:
+        setattr(PrimitiveCreator, name, original)
+
+
 def write_glb(objs: list[bpy.types.Object], path: str) -> int:
     """Export `objs` (and nothing else) to `path`; returns the file size in bytes."""
     ctypes.CDLL(MESHOPT_LIBRARY, mode=ctypes.RTLD_GLOBAL)
@@ -102,6 +137,12 @@ def write_glb(objs: list[bpy.types.Object], path: str) -> int:
         obj.select_set(True)
 
     os.makedirs(os.path.dirname(path), exist_ok=True)
+    with _second_material_keeps_colour():
+        _export_yacht(path)
+    return os.path.getsize(path)
+
+
+def _export_yacht(path: str) -> None:
     bpy.ops.export_scene.gltf(
         filepath=path,
         export_format="GLB",
@@ -118,7 +159,6 @@ def write_glb(objs: list[bpy.types.Object], path: str) -> int:
         # No normal maps on the yacht, so no tangents to carry.
         export_tangents=False,
     )
-    return os.path.getsize(path)
 
 
 def write_character(objs: list[bpy.types.Object], path: str, quality: int) -> int:

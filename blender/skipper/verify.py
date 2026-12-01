@@ -27,6 +27,7 @@ is a primitive in the exported GLB, which the build has already joined by materi
 turns one and swaps the material of the other.
 """
 
+import ctypes
 import json
 import os
 import re
@@ -37,6 +38,7 @@ from math import atan2, cos, degrees, hypot, sin
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import bpy  # noqa: E402
+import numpy as np  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
 from skipper import character_params as C  # noqa: E402
@@ -515,6 +517,8 @@ def check_glb(path: str, detail) -> None:
             check(bare, f"{tag} node {n['name']} has no transform (origin on the "
                         f"centreline)")
 
+    check_sail_flutter(path, doc, blob, detail)
+
     wheel = next((n for n in doc["nodes"] if n.get("name") == "wheel"), None)
     if wheel is not None and detail.name == "hi":
         t = wheel.get("translation", [0, 0, 0])
@@ -526,6 +530,95 @@ def check_glb(path: str, detail) -> None:
             abs(a - b) <= 0.01 for a, b in zip(axis, want["axis_gltf"]))
         check(ok, f"{tag} wheel node at {tuple(round(c, 3) for c in t)}, local Z -> "
                   f"{tuple(round(c, 3) for c in axis)} (glTF)")
+
+
+def glb_accessor(doc, blob: bytes, index: int) -> np.ndarray:
+    """An accessor's values as a float array, undoing meshopt where the file used it."""
+    acc = doc["accessors"][index]
+    view = doc["bufferViews"][acc["bufferView"]]
+    width = {"VEC3": 3, "VEC4": 4}.get(acc["type"], 1)
+    dtype = {5126: np.float32, 5123: np.uint16}[acc["componentType"]]
+    ext = view.get("extensions", {}).get("EXT_meshopt_compression")
+    if ext is None:
+        start = view.get("byteOffset", 0) + acc.get("byteOffset", 0)
+        raw = np.frombuffer(blob, dtype, acc["count"] * width, start)
+    else:
+        flt = ext.get("filter", "NONE")
+        assert flt in ("NONE", "EXPONENTIAL"), f"meshopt filter {flt} not handled"
+        lib = ctypes.CDLL(export.MESHOPT_LIBRARY, mode=ctypes.RTLD_GLOBAL)
+        lib.meshopt_decodeVertexBuffer.argtypes = [
+            ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t,
+            ctypes.c_char_p, ctypes.c_size_t]
+        out = (ctypes.c_uint8 * (ext["count"] * ext["byteStride"]))()
+        start = ext.get("byteOffset", 0)
+        src = bytes(blob[start : start + ext["byteLength"]])
+        rc = lib.meshopt_decodeVertexBuffer(
+            out, ext["count"], ext["byteStride"], src, len(src))
+        assert rc == 0, f"meshopt_decodeVertexBuffer returned {rc}"
+        if flt == "EXPONENTIAL":
+            lib.meshopt_decodeFilterExp.argtypes = [
+                ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t]
+            lib.meshopt_decodeFilterExp(out, ext["count"], ext["byteStride"])
+        raw = np.frombuffer(out, dtype, acc["count"] * width,
+                            acc.get("byteOffset", 0))
+    values = raw.reshape(acc["count"], width).astype(np.float64)
+    return values / 65535.0 if acc["componentType"] == 5123 else values
+
+
+def sail_uv_of(sail, p: Vector) -> tuple[float, float, float]:
+    """The sail's own (u, v) nearest to `p`, and how far off the surface `p` is."""
+    n = 32
+    best = min(
+        ((sail.point(i / n, j / n) - p).length, i / n, j / n)
+        for i in range(n + 1) for j in range(n + 1)
+    )
+    d, u, v = best
+    step = 1.0 / n
+    while step > 1e-5:
+        moved = False
+        for du, dv in ((step, 0), (-step, 0), (0, step), (0, -step)):
+            uu, vv = min(max(u + du, 0.0), 1.0), min(max(v + dv, 0.0), 1.0)
+            dd = (sail.point(uu, vv) - p).length
+            if dd < d - 1e-12:
+                d, u, v, moved = dd, uu, vv, True
+        if not moved:
+            step *= 0.5
+    return u, v, d
+
+
+def check_sail_flutter(path: str, doc, blob: bytes, detail) -> None:
+    """The decals in the shipped file carry the cloth's flutter weight, not 1.
+
+    The glTF exporter once wrote every colour of the sails' second primitive as 1
+    (see `export._second_material_keeps_colour`) while the .blend was right, so
+    this reads the GLB itself: each decal vertex is projected back onto its own
+    sail to get (u, v), and COLOR_0.r must be `sails.flutter_weight(u, v)` there
+    -- the same field the cloth was given -- and must not be constant.
+    """
+    tag = f"GLB {detail.name}"
+    mesh = next((m for m in doc["meshes"] if m.get("name") == "sails"), None)
+    if mesh is None or len(mesh["primitives"]) < 2:
+        check(False, f"{tag} sails mesh has a cloth and a decal primitive")
+        return
+    attrs = mesh["primitives"][1]["attributes"]
+    pos = glb_accessor(doc, blob, attrs["POSITION"])
+    col = glb_accessor(doc, blob, attrs["COLOR_0"])
+    weight = col[:, 0]
+    spread = float(weight.max() - weight.min())
+    check(spread > 0.1 and bool(np.all(np.abs(col[:, 1:3] - 1.0) < 1e-3)),
+          f"{tag} sail decal COLOR_0.r not constant ({weight.min():.3f}.."
+          f"{weight.max():.3f}), g=b=1")
+
+    sails_in_file = (sails.main_sail(), sails.jib())
+    worst, far = 0.0, 0.0
+    for (x, y, z), w in zip(pos, weight):
+        p = Vector((x, -z, y))  # glTF is Y up, Blender Z up
+        u, v, d = min((sail_uv_of(s, p) for s in sails_in_file), key=lambda r: r[2])
+        worst = max(worst, abs(w - sails.flutter_weight(u, v)))
+        far = max(far, d)
+    check(worst <= 0.03,
+          f"{tag} sail decal weights match the cloth field within {worst:.4f} "
+          f"(<= 0.03; decals {far * 1000:.0f} mm off the mid-surface)")
 
 
 def glb_doc(path: str):
