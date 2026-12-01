@@ -46,6 +46,7 @@ const PHOTO_BORDER = 26
 
 export type AboutPagePhotos = Record<PhotoId, HTMLImageElement>
 
+
 function degToRad(deg: number): number {
   return (deg * Math.PI) / 180
 }
@@ -308,14 +309,21 @@ function drawTapeStrip(ctx: CanvasRenderingContext2D, cx: number, cy: number, an
 }
 
 /** Crops `image` to cover a `boxW`×`boxH` box (like CSS `object-fit: cover`)
- *  and draws it centred at the current origin. */
+ *  and draws it centred at the current origin. A null `image` — the file has
+ *  not arrived yet — leaves a faint blank plate in its place, so the frame and
+ *  caption around it still read as a photo waiting to be pasted in. */
 function drawCoverFit(
   ctx: CanvasRenderingContext2D,
-  image: HTMLImageElement,
+  image: HTMLImageElement | null,
   boxW: number,
   boxH: number,
   offsetY: number,
 ) {
+  if (!image) {
+    ctx.fillStyle = 'rgba(74, 58, 24, 0.14)'
+    ctx.fillRect(-boxW / 2, offsetY, boxW, boxH)
+    return
+  }
   const imgAspect = image.naturalWidth / image.naturalHeight
   const boxAspect = boxW / boxH
   let sx = 0
@@ -335,7 +343,7 @@ function drawCoverFit(
 function drawPhoto(
   ctx: CanvasRenderingContext2D,
   block: Extract<AboutBlock, { kind: 'photo' }>,
-  photos: AboutPagePhotos,
+  photos: AboutPagePhotos | null,
   left: number,
   right: number,
   cursor: Cursor,
@@ -365,7 +373,7 @@ function drawPhoto(
 
   const innerW = frameW - PHOTO_BORDER * 2
   const innerH = frameH - PHOTO_BORDER * 2 - 40
-  drawCoverFit(ctx, photos[block.id], innerW, innerH, -frameH / 2 + PHOTO_BORDER)
+  drawCoverFit(ctx, photos?.[block.id] ?? null, innerW, innerH, -frameH / 2 + PHOTO_BORDER)
 
   ctx.fillStyle = INK_MUTED
   ctx.font = `400 ${half ? 28 : 32}px ${HAND_FONT}`
@@ -392,7 +400,7 @@ function drawPhoto(
 function drawVideo(
   ctx: CanvasRenderingContext2D,
   block: Extract<AboutBlock, { kind: 'video' }>,
-  videoThumb: HTMLImageElement,
+  videoThumb: HTMLImageElement | null,
   left: number,
   right: number,
   cursor: Cursor,
@@ -456,8 +464,8 @@ function drawVideo(
 export function renderAboutPage(
   page: AboutPage,
   side: 'left' | 'right',
-  photos: AboutPagePhotos,
-  videoThumb: HTMLImageElement,
+  photos: AboutPagePhotos | null,
+  videoThumb: HTMLImageElement | null,
   scale = 1,
 ): HTMLCanvasElement {
   const canvas = document.createElement('canvas')

@@ -165,12 +165,14 @@ export const INTRO_HOLD_TARGET: Vector3Tuple = [0, 116, -20]
  * Seconds the whole hold beat takes, title included, before the plummet begins.
  *
  * **This is the knob.** The hold is deliberately long: the card is at full
- * opacity for two full seconds (see the `TITLE_FADE_*` constants below) with
- * roughly another second and a half of fade either side, which is what a film
- * title actually gets and what makes the beat read as a title rather than as a
- * flash. It puts the whole opening at ~13 s though, and that is a lot to ask of
- * a visitor, so this is the first number to cut if the opening starts to feel
- * indulgent — shorten it and pull the four title beats in to match. Any
+ * opacity from the start (see the `TITLE_FADE_*` constants below) until just
+ * over four seconds in, then fades for a second, which is what a film title
+ * actually gets and what makes the beat read as a title rather than as a
+ * flash. A visitor who has already spent time on the boot title starts that
+ * far into the hold — see `introClock.ts` — so the opening is shorter than
+ * this number suggests on a slow link, never longer. At its full length the
+ * opening is ~13 s, which is a lot to ask of a visitor, so this is the first
+ * number to cut if the opening starts to feel indulgent — shorten it and pull the title beats in to match. Any
  * gesture skips the whole thing (see `INTRO_HOLD_SKIP_TIME`), and a visitor who
  * has asked for reduced motion never sees it at all.
  */
@@ -215,14 +217,11 @@ export const TITLE_LINES = { name: 'Cai Birch', subtitle: 'Software Developer' }
 export const TITLE_WIDTH = 56
 export const TITLE_HEIGHT = 28
 
-/** Seconds into the hold when the title starts fading in — after `IntroVeil`'s own 1.1 s fade has cleared. */
-export const TITLE_FADE_IN_START = 0.9
-/** Seconds into the hold when the title finishes fading in. */
-export const TITLE_FADE_IN_END = 2.2
 /**
- * Seconds into the hold when the title starts fading out. Two full seconds
- * after `TITLE_FADE_IN_END`, so the card sits at full opacity for a genuine
- * beat, and just after `INTRO_TILT_START` so the fade and the tilt overlap.
+ * Seconds into the hold when the title starts fading out. There is no fade in
+ * any more: the card is the boot title in `index.html` turned 3D (see
+ * `introClock.ts`), so it is at full opacity from the first frame it exists.
+ * Just after `INTRO_TILT_START` so the fade and the tilt overlap.
  */
 export const TITLE_FADE_OUT_START = 4.2
 /** Seconds into the hold when the title has fully faded out, comfortably before the plummet. */

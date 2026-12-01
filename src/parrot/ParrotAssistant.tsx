@@ -7,6 +7,7 @@ import {
   ATTRACT_OSCILLATION_MS,
   ATTRACT_OSCILLATIONS_PER_BURST,
 } from './useParrotStore'
+import { AfterIntro } from '../scene/AfterIntro'
 import { Parrot } from './Parrot'
 import { CHAT_ANCHOR } from './geometry'
 import { ParrotChat } from './ParrotChat'
@@ -125,7 +126,11 @@ export function ParrotAssistant() {
 
   return (
     <>
-      <Parrot />
+      {/* From the title hold on: his GLB should not queue behind the boat's, but
+          he has to be on his perch before the descent reaches it. */}
+      <AfterIntro until="title">
+        <Parrot />
+      </AfterIntro>
       {showChat && (
         // `zIndexRange` capped at 4, same as `.resume-chrome`'s own z-index
         // (`ResumeChrome.css:7`): under `.focus-exit`'s 5, so a close-up's

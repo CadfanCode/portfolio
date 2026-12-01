@@ -1,12 +1,13 @@
 /* Same colour as the `fogExp2` in `PortfolioWorld.tsx`, so the veil and the
    cloud whiteout it hands off to are indistinguishable. Above the exhibit
    backdrop (10) and the corner chrome (5) — it has to cover everything while
-   the boat is still loading. */
+   the boat is still loading — and below the boot title (21) in `index.html`,
+   which fades with it. */
 .intro-veil {
   position: fixed;
   inset: 0;
   z-index: 20;
   background: #cfdae4;
   pointer-events: none;
-  transition: opacity 1.1s ease-out;
+  transition: opacity 1.1s ease-out 0.15s;
 }

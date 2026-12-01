@@ -1,7 +1,8 @@
 import { Canvas, useThree } from '@react-three/fiber'
 import { Suspense, useLayoutEffect } from 'react'
-import { AdaptiveEvents, Preload } from '@react-three/drei'
+import { AdaptiveEvents } from '@react-three/drei'
 import { PortfolioWorld } from './scene/PortfolioWorld'
+import { ShaderWarmup } from './scene/ShaderWarmup'
 import { selectDprCeiling, useQualityStore } from './state/useQualityStore'
 import { fovForAspect } from './scene/viewport'
 
@@ -57,12 +58,10 @@ const GL = { antialias: false, alpha: false }
 const WORLD = (
   <Suspense fallback={null}>
     <PortfolioWorld />
-    {/* Runs `gl.compile()` on everything under it once loading finishes, so the
-        shader compilation for the boat's ~37 materials, ~89 meshes, the sail
-        `onBeforeCompile` patches and the custom `ShaderMaterial`s happens while
-        the visitor is still looking at the loading veil, instead of stuttering
-        the first seconds of the scene. */}
-    <Preload all />
+    {/* Compiles the world's shaders off the main thread and uploads its
+        textures a few a frame while the visitor is still looking at the boot
+        title, then lets the opening flight begin. See `ShaderWarmup`. */}
+    <ShaderWarmup />
   </Suspense>
 )
 

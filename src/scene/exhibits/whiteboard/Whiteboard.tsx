@@ -2,6 +2,7 @@ import { useThree } from '@react-three/fiber'
 import { useEffect, useMemo, useState } from 'react'
 import { CanvasTexture, SRGBColorSpace } from 'three'
 import { useSceneStore } from '../../../state/useSceneStore'
+import { handFontLoaded, loadHandFont } from '../../handFont'
 import { useQualityStore } from '../../../state/useQualityStore'
 import { usePointerSelect } from '../../usePointerSelect'
 import { renderWhiteboard } from './renderWhiteboard'
@@ -74,11 +75,11 @@ const BLOG_URL = 'https://cadfancode.wordpress.com/'
  *  because that hook is module-private there and this is a small, self-
  *  contained thing to own a second copy of. */
 function useHandFontReady(): boolean {
-  const [ready, setReady] = useState(() => document.fonts.check('700 32px "Caveat"'))
+  const [ready, setReady] = useState(handFontLoaded)
   useEffect(() => {
     if (ready) return
     let cancelled = false
-    document.fonts.load('700 32px "Caveat"').then(() => {
+    loadHandFont().then(() => {
       if (!cancelled) setReady(true)
     })
     return () => {
