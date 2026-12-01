@@ -88,25 +88,40 @@ def main() -> int:
 
 # WebP quality per kind of texture. A base colour is a look and forgives 88; a
 # roughness map is smooth noise whose worst error at 95 measures 4/255 of
-# roughness, far below what a highlight shows; a normal map is a direction, so
-# it is lossless -- at 95 the worst texel on the teak tipped by about 6/255.
-# Measured in `_repack_textures_as_webp`, which prints the error per image.
+# roughness, far below what a highlight shows. A normal map is a direction, so
+# it is tried at each quality in `_NORMAL_TRIES` and takes the lowest one whose
+# decoded vectors are within `_NORMAL_MEAN_DEG` on average and `_NORMAL_P99_DEG`
+# at the 99th percentile of the source's (owner-set limits), else it stays
+# lossless -- 100 is lossless in Blender's WebP writer. WebP is YUV 4:2:0, so
+# the chroma halving is inside this measurement, not assumed away.
 _WEBP_QUALITY_COLOUR = 88
 _WEBP_QUALITY_ROUGHNESS = 95
-_WEBP_QUALITY_NORMAL = 100  # 100 is lossless in Blender's WebP writer
+_NORMAL_TRIES = (92, 95, 97)
+_NORMAL_MEAN_DEG = 0.3
+_NORMAL_P99_DEG = 1.5
+
+
+def _normal_error_degrees(source, decoded):
+    """Angle between two RGBA float buffers read as tangent-space normals."""
+    a = source.reshape(-1, 4)[:, :3] * 2.0 - 1.0
+    b = decoded.reshape(-1, 4)[:, :3] * 2.0 - 1.0
+    a /= np.maximum(np.linalg.norm(a, axis=1, keepdims=True), 1e-6)
+    b /= np.maximum(np.linalg.norm(b, axis=1, keepdims=True), 1e-6)
+    cos = np.clip((a * b).sum(axis=1), -1.0, 1.0)
+    return np.degrees(np.arccos(cos))
 
 
 def _repack_textures_as_webp() -> None:
     """Re-encode every packed texture as WebP, at a quality chosen per image.
 
     The exporter takes one quality for the whole file, and the kinds of
-    texture want different things (see the `_WEBP_QUALITY_*` constants), so
-    the encoding is done here, image by image, and the exporter (format AUTO)
-    is left to embed WebP bytes it recognises as WebP and will not touch
-    again. An image whose WebP would be larger than what it already is keeps
-    its original encoding. Each re-encode is read back and its mean and worst
-    error against the source pixels printed, so a quality that has started to
-    show is a number in the build log rather than a surprise in the browser.
+    texture want different things (see the constants above), so the encoding
+    is done here, image by image, and the exporter (format AUTO) is left to
+    embed WebP bytes it recognises as WebP and will not touch again. An image
+    whose WebP would be larger than what it already is keeps its original
+    encoding. Each re-encode is read back and its error against the source
+    pixels printed, so a quality that has started to show is a number in the
+    build log rather than a surprise in the browser.
     """
     import tempfile
 
@@ -116,39 +131,55 @@ def _repack_textures_as_webp() -> None:
         original = len(image.packed_file.data)
         name = image.name
         non_colour = image.colorspace_settings.name == "Non-Color"
+        is_normal = non_colour and not name.endswith("_roughness")
         if not non_colour:
-            quality = _WEBP_QUALITY_COLOUR
-        elif name.endswith("_roughness"):
-            quality = _WEBP_QUALITY_ROUGHNESS
+            tries = (_WEBP_QUALITY_COLOUR,)
+        elif not is_normal:
+            tries = (_WEBP_QUALITY_ROUGHNESS,)
         else:
-            quality = _WEBP_QUALITY_NORMAL
+            tries = _NORMAL_TRIES + (100,)
 
         width, height = image.size
         source = np.empty(width * height * 4, dtype=np.float32)
         image.pixels.foreach_get(source)
+        check = np.empty_like(source)
 
+        encoded = None
         with tempfile.TemporaryDirectory() as directory:
             path = os.path.join(directory, "t.webp")
-            # A fresh image built from the pixels: `image.copy()` of a packed
-            # image carries the packed bytes with it and saves *those*.
-            scratch = bpy.data.images.new("scratch", width, height, alpha=True)
-            scratch.pixels.foreach_set(source)
-            scratch.file_format = "WEBP"
-            scratch.filepath_raw = path
-            scratch.save(quality=quality)
-            bpy.data.images.remove(scratch)
-            size = os.path.getsize(path)
-            if size >= original:
-                continue
-            encoded = bpy.data.images.load(path)
-            encoded.pack()
+            for quality in tries:
+                # A fresh image built from the pixels: `image.copy()` of a
+                # packed image carries the packed bytes and saves *those*.
+                scratch = bpy.data.images.new("scratch", width, height, alpha=True)
+                scratch.pixels.foreach_set(source)
+                scratch.file_format = "WEBP"
+                scratch.filepath_raw = path
+                scratch.save(quality=quality)
+                bpy.data.images.remove(scratch)
+                size = os.path.getsize(path)
+                if size >= original:
+                    break
+                candidate = bpy.data.images.load(path)
+                candidate.pack()
+                candidate.pixels.foreach_get(check)
+                if is_normal and quality < 100:
+                    degrees = _normal_error_degrees(source, check)
+                    mean, p99 = degrees.mean(), np.percentile(degrees, 99)
+                    note = f"normal err mean {mean:.3f} p99 {p99:.2f} deg"
+                    if mean >= _NORMAL_MEAN_DEG or p99 >= _NORMAL_P99_DEG:
+                        print(f"[webp] {name:<24} q{quality} rejected: {note}")
+                        bpy.data.images.remove(candidate)
+                        continue
+                else:
+                    error = np.abs(check - source) * 255
+                    note = f"err mean {error.mean():.2f} max {error.max():.0f} /255"
+                encoded = candidate
+                break
 
-        check = np.empty_like(source)
-        encoded.pixels.foreach_get(check)
-        error = np.abs(check - source) * 255
+        if encoded is None:
+            continue
         print(
-            f"[webp] {name:<24} {original:>7} -> {size:>7} B  "
-            f"q{quality}  err mean {error.mean():.2f} max {error.max():.0f} /255"
+            f"[webp] {name:<24} {original:>7} -> {size:>7} B  q{quality}  {note}"
         )
         encoded.colorspace_settings.name = image.colorspace_settings.name
         image.user_remap(encoded)
@@ -205,6 +236,41 @@ def _round_meshopt_streams() -> None:
     encoder.encode_attribute = staticmethod(encode_rounded)
 
 
+def _skip_tangents_without_normal_map() -> None:
+    """Export TANGENT only for meshes whose material samples a normal map.
+
+    The exporter's tangent switch is global, so every mesh carried a vec4 per
+    vertex, 35 primitives of them for materials with no normal map to orient.
+    A tangent exists only to give a normal map a basis; without one three.js
+    never reads the attribute (nothing in `src/` adds a normal map or computes
+    tangents at runtime -- checked), so those streams are pure weight.
+    """
+    import importlib
+
+    module = importlib.import_module(
+        "io_scene_gltf2.blender.exp.primitive_extract"
+    )
+    creator = module.PrimitiveCreator
+    original = creator.prepare_data
+
+    def has_normal_map(material) -> bool:
+        if material is None or material.node_tree is None:
+            return False
+        return any(n.type == "NORMAL_MAP" for n in material.node_tree.nodes)
+
+    def prepare_data(self):
+        wanted = any(has_normal_map(m) for m in self.blender_mesh.materials)
+        settings = self.export_settings
+        previous = settings["gltf_tangents"]
+        settings["gltf_tangents"] = previous and wanted
+        try:
+            original(self)
+        finally:
+            settings["gltf_tangents"] = previous
+
+    creator.prepare_data = prepare_data
+
+
 def _compression_options() -> dict:
     """Exporter options that shrink the boat's GLB without changing what it draws.
 
@@ -224,6 +290,7 @@ def _compression_options() -> dict:
     _repack_textures_as_webp()
     ctypes.CDLL("/app/blender/lib/libmeshoptimizer.so", mode=ctypes.RTLD_GLOBAL)
     _round_meshopt_streams()
+    _skip_tangents_without_normal_map()
     return {
         "export_meshopt_compression_enable": True,
         "export_image_format": "AUTO",
