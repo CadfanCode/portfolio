@@ -103,11 +103,7 @@ function Running({ force }: { force: boolean }) {
   useEffect(() => {
     // Only for a load that has not finished: one that is done and waiting for the visitor to come back is fine.
     if (phase !== 'loading' || loaded) return
-    const id = setTimeout(() => {
-      send({ type: 'failed' })
-      // Still suspended, so the scene's own cleanup never runs: release what the loader fetched.
-      void import('./clearModels').then((c) => c.clearModels())
-    }, LOAD_TIMEOUT_MS)
+    const id = setTimeout(() => send({ type: 'failed' }), LOAD_TIMEOUT_MS)
     return () => clearTimeout(id)
   }, [phase, loaded, send])
 
