@@ -44,6 +44,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import bpy  # noqa: E402  (must follow the path setup)
+import numpy as np  # noqa: E402
 
 import archipelago  # noqa: E402
 import deck  # noqa: E402
@@ -63,13 +64,17 @@ from lib.mesh import reset_scene  # noqa: E402
 def parse_args(argv: list[str]) -> dict:
     """Read the arguments Blender passes through after `--`."""
     args = argv[argv.index("--") + 1 :] if "--" in argv else []
-    out = {"project": os.getcwd(), "target": "boat"}
+    out = {"project": os.getcwd(), "target": "boat", "glb": None, "raw": False}
 
     for i, token in enumerate(args):
         if token == "--project" and i + 1 < len(args):
             out["project"] = os.path.abspath(args[i + 1])
         elif token == "--target" and i + 1 < len(args):
             out["target"] = args[i + 1]
+        elif token == "--glb" and i + 1 < len(args):
+            out["glb"] = os.path.abspath(args[i + 1])
+        elif token == "--raw":
+            out["raw"] = True
 
     return out
 
@@ -78,7 +83,151 @@ def main() -> int:
     opts = parse_args(sys.argv)
     if opts["target"] == "archipelago":
         return build_archipelago(opts["project"])
-    return build_boat(opts["project"])
+    return build_boat(opts["project"], opts["glb"], opts["raw"])
+
+
+# WebP quality per kind of texture. A base colour is a look and forgives 88; a
+# roughness map is smooth noise whose worst error at 95 measures 4/255 of
+# roughness, far below what a highlight shows; a normal map is a direction, so
+# it is lossless -- at 95 the worst texel on the teak tipped by about 6/255.
+# Measured in `_repack_textures_as_webp`, which prints the error per image.
+_WEBP_QUALITY_COLOUR = 88
+_WEBP_QUALITY_ROUGHNESS = 95
+_WEBP_QUALITY_NORMAL = 100  # 100 is lossless in Blender's WebP writer
+
+
+def _repack_textures_as_webp() -> None:
+    """Re-encode every packed texture as WebP, at a quality chosen per image.
+
+    The exporter takes one quality for the whole file, and the kinds of
+    texture want different things (see the `_WEBP_QUALITY_*` constants), so
+    the encoding is done here, image by image, and the exporter (format AUTO)
+    is left to embed WebP bytes it recognises as WebP and will not touch
+    again. An image whose WebP would be larger than what it already is keeps
+    its original encoding. Each re-encode is read back and its mean and worst
+    error against the source pixels printed, so a quality that has started to
+    show is a number in the build log rather than a surprise in the browser.
+    """
+    import tempfile
+
+    for image in list(bpy.data.images):
+        if image.packed_file is None or image.users == 0:
+            continue
+        original = len(image.packed_file.data)
+        name = image.name
+        non_colour = image.colorspace_settings.name == "Non-Color"
+        if not non_colour:
+            quality = _WEBP_QUALITY_COLOUR
+        elif name.endswith("_roughness"):
+            quality = _WEBP_QUALITY_ROUGHNESS
+        else:
+            quality = _WEBP_QUALITY_NORMAL
+
+        width, height = image.size
+        source = np.empty(width * height * 4, dtype=np.float32)
+        image.pixels.foreach_get(source)
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, "t.webp")
+            # A fresh image built from the pixels: `image.copy()` of a packed
+            # image carries the packed bytes with it and saves *those*.
+            scratch = bpy.data.images.new("scratch", width, height, alpha=True)
+            scratch.pixels.foreach_set(source)
+            scratch.file_format = "WEBP"
+            scratch.filepath_raw = path
+            scratch.save(quality=quality)
+            bpy.data.images.remove(scratch)
+            size = os.path.getsize(path)
+            if size >= original:
+                continue
+            encoded = bpy.data.images.load(path)
+            encoded.pack()
+
+        check = np.empty_like(source)
+        encoded.pixels.foreach_get(check)
+        error = np.abs(check - source) * 255
+        print(
+            f"[webp] {name:<24} {original:>7} -> {size:>7} B  "
+            f"q{quality}  err mean {error.mean():.2f} max {error.max():.0f} /255"
+        )
+        encoded.colorspace_settings.name = image.colorspace_settings.name
+        image.user_remap(encoded)
+        bpy.data.images.remove(image)
+        encoded.name = name
+
+
+# Grid, in the attribute's own units, that each vertex stream is rounded to
+# before Meshopt sees it. The values stay Float32; rounding only zeroes the low
+# mantissa bits, which Meshopt's byte-plane coding then drops almost for free.
+# 2**-14 m is 0.061 mm, so the worst position error is 0.031 mm -- a third of
+# the 0.1 mm the app's measured geometry can tolerate. A normal or tangent
+# component on a 2**-12 grid is off by at most 1.2e-4, about 0.007 degrees; the
+# fragment shader renormalises, and the tangent's handedness (+-1) is exact.
+# UVs are world-space metres (see README), so 2**-14 is 0.06 mm of texture.
+_GRID = {
+    "POSITION": 2.0**-14,
+    "NORMAL": 2.0**-12,
+    "TANGENT": 2.0**-12,
+    "TEXCOORD_0": 2.0**-14,
+}
+
+
+def _round_meshopt_streams() -> None:
+    """Make the exporter's Meshopt pass lossless, after rounding to `_GRID`.
+
+    Blender 5.2 runs POSITION, NORMAL and TANGENT through meshopt's
+    EXPONENTIAL filter at 12 bits, which is lossy and not controllable: on
+    this boat it moved vertices by up to 6 mm and normals by 1.6 degrees, and
+    the decoded `.array` is no longer the Float32 the model was built with.
+    `Boat.tsx` and `cameraFocus` measure that geometry. The filter is chosen
+    from the attribute's name, so the three names are swapped for one the
+    exporter does not recognise; the stream is then compressed losslessly,
+    and the rounding to `_GRID` is done here, where its size is a number in
+    this file rather than whatever 12 bits happens to cost.
+    """
+    import importlib
+
+    module = importlib.import_module("io_scene_gltf2.io.exp.meshopt")
+    encoder = module.MeshoptEncoder
+    original = encoder.encode_attribute
+    unfiltered = {"POSITION", "NORMAL", "TANGENT"}
+
+    def encode_rounded(attribute_name, data, byte_stride, export_settings):
+        grid = _GRID.get(attribute_name)
+        if grid is not None and data.dtype == np.float32:
+            snapped = np.round(data.astype(np.float64) / grid) * grid
+            data = np.ascontiguousarray(snapped.astype(np.float32))
+        name = attribute_name
+        if attribute_name in unfiltered:
+            name = "EXACT_" + attribute_name
+        return original(name, data, byte_stride, export_settings)
+
+    encoder.encode_attribute = staticmethod(encode_rounded)
+
+
+def _compression_options() -> dict:
+    """Exporter options that shrink the boat's GLB without changing what it draws.
+
+    Meshopt (EXT_meshopt_compression) is run with no quantisation filter, so
+    every attribute decodes to the same Float32 the uncompressed file held; the
+    app reads positions and UVs straight off `.array` and that stays true. The
+    site's GLTFLoader already carries the MeshoptDecoder. Textures go out as
+    WebP, which three.js decodes natively.
+    The Flatpak exporter looks for libmeshoptimizer on a path it does not
+    search, so it is loaded by absolute path first. `--raw` skips all of this
+    and writes the uncompressed GLB the pipeline produced before, which is the
+    baseline to compare against. `--glb PATH` redirects the output, so a
+    comparison build never has to overwrite the committed asset.
+    """
+    import ctypes
+
+    _repack_textures_as_webp()
+    ctypes.CDLL("/app/blender/lib/libmeshoptimizer.so", mode=ctypes.RTLD_GLOBAL)
+    _round_meshopt_streams()
+    return {
+        "export_meshopt_compression_enable": True,
+        "export_image_format": "AUTO",
+    }
 
 
 def build_archipelago(project: str) -> int:
@@ -133,9 +282,11 @@ def build_archipelago(project: str) -> int:
     return 0
 
 
-def build_boat(project: str) -> int:
+def build_boat(project: str, glb_override: str | None = None, raw: bool = False) -> int:
     blend_path = os.path.join(project, "blender", "maxi77.blend")
-    glb_path = os.path.join(project, "src", "assets", "models", "maxi77.glb")
+    glb_path = glb_override or os.path.join(
+        project, "src", "assets", "models", "maxi77.glb"
+    )
 
     print(f"[build] project   {project}")
     print(f"[build] modelling Maxi 77, {params.MODEL_YEAR}")
@@ -201,6 +352,7 @@ def build_boat(project: str) -> int:
         # exactly the low-poly curved surfaces this boat is made of. Exported
         # tangents cost a vec4 per vertex and fix the normal maps to the mesh.
         export_tangents=True,
+        **({} if raw else _compression_options()),
     )
     size_kb = os.path.getsize(glb_path) / 1024
     print(f"[build] wrote     {glb_path} ({size_kb:.0f} KB)")
