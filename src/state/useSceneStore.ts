@@ -1,12 +1,13 @@
 import { create } from 'zustand'
+import { holdHeadStart, readBootSeconds } from '../scene/introClock'
 import { prefersReducedMotion } from '../scene/introFlight'
 
 /** A stop on the authored camera path. */
 export type SceneState = 'ocean' | 'cockpit' | 'cabin'
 
 /**
- * Where the opening flight is. `'pending'` until `CameraRig` mounts (after the
- * GLB resolves out of Suspense). `'holding'` is the new film-titles beat: the
+ * Where the opening flight is. `'pending'` until the world has loaded and been
+ * warmed (`ready` below) and `CameraRig` has mounted. `'holding'` is the new film-titles beat: the
  * camera hangs near-level in the cloud tops while the title card fades in,
  * holds, and fades out. `'playing'` is the authored plummet down to the
  * cockpit (`INTRO_PATH`, unchanged). `'done'` forever after — there is no
@@ -61,6 +62,24 @@ type SceneStore = {
   leaving: string | null
   /** Phase of the opening flight. See `IntroPhase`. */
   intro: IntroPhase
+  /**
+   * True once `ShaderWarmup` has compiled the world's programs and uploaded
+   * its textures, or given up waiting for them. `beginIntro` refuses to start
+   * before this: the flight's first seconds are the ones a visitor judges the
+   * site by, and a program linking on the main thread in the middle of them is
+   * a dropped frame in exactly the wrong place. It is a flag rather than a
+   * fifth `IntroPhase` because nothing but `beginIntro` cares about it, and
+   * every consumer of `intro` would otherwise have to learn a new phase that
+   * means the same as `'pending'`.
+   */
+  ready: boolean
+  /**
+   * Seconds the hold clock opens at — how much of the title the visitor has
+   * already read as the boot title in `index.html`. Fixed when `beginIntro`
+   * runs, and the single source for both `CameraRig`'s hold progress and
+   * `IntroTitle`'s fade-out so the two cannot drift apart. See `introClock.ts`.
+   */
+  holdHead: number
 
   /** Begin a move. No-ops if mid-flight or if the route doesn't allow it. */
   goTo: (next: SceneState) => void
@@ -72,9 +91,11 @@ type SceneStore = {
   focusOn: (id: string) => void
   /** Fly back to the stop the focus belongs to. */
   clearFocus: () => void
+  /** Called by `ShaderWarmup` when the world is ready to be shown. See `ready`. */
+  markReady: () => void
   /**
    * Called by `CameraRig` on mount, once the boat has loaded out of Suspense.
-   * No-op unless `intro` is still `'pending'` — mount effects run twice under
+   * No-op unless `intro` is still `'pending'` and the world is `ready` — mount effects run twice under
    * React StrictMode, and the second run must not restart a flight already
    * under way. Moves to `'holding'`, not `'playing'` — the title card gets to
    * read before the camera commits to the plummet.
@@ -111,6 +132,8 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
   focus: null,
   leaving: null,
   intro: 'pending',
+  ready: false,
+  holdHead: 0,
 
   goTo: (next) => {
     const { scene, isTransitioning } = get()
@@ -164,13 +187,15 @@ export const useSceneStore = create<SceneStore>((set, get) => ({
     set({ focus: null, leaving: focus, isTransitioning: true })
   },
 
+  markReady: () => set({ ready: true }),
+
   beginIntro: () => {
-    if (get().intro !== 'pending') return
+    if (get().intro !== 'pending' || !get().ready) return
     if (prefersReducedMotion()) {
       set({ intro: 'done', scene: 'cockpit', from: null, isTransitioning: false })
       return
     }
-    set({ intro: 'holding' })
+    set({ intro: 'holding', holdHead: holdHeadStart(readBootSeconds()) })
   },
 
   beginFlight: () => {

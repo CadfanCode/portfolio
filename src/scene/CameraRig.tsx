@@ -367,6 +367,9 @@ export function CameraRig() {
   const arrive = useSceneStore((s) => s.arrive)
   const intro = useSceneStore((s) => s.intro)
   const beginIntro = useSceneStore((s) => s.beginIntro)
+  // `beginIntro` declines until the world has been warmed, so the layout
+  // effect below has to run again when that flips.
+  const ready = useSceneStore((s) => s.ready)
   const beginFlight = useSceneStore((s) => s.beginFlight)
   const endIntro = useSceneStore((s) => s.endIntro)
   // Read once per focus change inside the effect below, not subscribed to
@@ -377,7 +380,11 @@ export function CameraRig() {
   const controls = useRef<CameraControlsImpl>(null)
   const hasMounted = useRef(false)
   const flight = useRef<Flight | null>(null)
-  /** Seconds into the hold beat, unaffected by a skip. */
+  /**
+   * Seconds into the hold beat, unaffected by a skip. Opens at the store's
+   * `holdHead` rather than zero: the visitor has already been reading the boot
+   * title in `index.html` and that time is part of the hold.
+   */
   const holdElapsed = useRef(0)
   /**
    * Set on a skip gesture that arrives during the hold: the progress fraction
@@ -442,9 +449,10 @@ export function CameraRig() {
     beginIntro()
     if (useSceneStore.getState().intro !== 'holding') return
 
+    holdElapsed.current = useSceneStore.getState().holdHead
     releaseLimits(c)
     c.setLookAt(...INTRO_HOLD_START, ...INTRO_HOLD_TARGET, false)
-  }, [intro, beginIntro])
+  }, [intro, beginIntro, ready])
 
   // A pointerdown, keydown or touch anywhere fast-forwards the intro instead
   // of cutting it off — see the useFrame branches below for the remaps. One
@@ -665,7 +673,17 @@ export function CameraRig() {
       // Quadratic ease-in on position: the camera barely creeps at first and
       // is already sliding by the time the plummet takes over, rather than
       // handing off from a dead stop.
-      eye.lerpVectors(holdEyeStart, holdEyeEnd, h * h)
+      //
+      // The ease runs over the hold *after* the head start, not the whole of
+      // it: the boot title the visitor has been reading is composed for the
+      // opening pose, so the eye must still be on it at the handover or the 3D
+      // title lands a few pixels off the one it replaces. It reaches the same
+      // end pose at the same moment; only the rate of the drift changes, by
+      // the ratio of the two lengths. The aim, below, is unaffected: it does not
+      // move until the tilt, which is later than any head start.
+      const head = useSceneStore.getState().holdHead
+      const drift = clamp01((h * INTRO_HOLD_DURATION - head) / (INTRO_HOLD_DURATION - head))
+      eye.lerpVectors(holdEyeStart, holdEyeEnd, drift * drift)
 
       // The aim holds dead still until the tilt begins, then smoothsteps down
       // onto the flight's own first target so the handover at h>=1 is

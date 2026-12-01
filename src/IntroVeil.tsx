@@ -2,18 +2,31 @@ import { useEffect, useRef, useState } from 'react'
 import { useSceneStore } from './state/useSceneStore'
 import './IntroVeil.css'
 
-/** Matches the CSS transition duration, so the unmount waits for the fade. */
-const FADE_MS = 1100
+/**
+ * Matches the CSS transitions' duration plus their 0.15 s delay, so the unmount
+ * waits for the fade.
+ */
+const FADE_MS = 1250
 
 /**
- * A plain DOM veil over the whole page, opaque while `intro === 'pending'`.
+ * A plain DOM veil over the whole page, opaque while `intro === 'pending'`, and
+ * the React half of the handover from the boot title.
  *
- * `<Suspense fallback={null}>` around `PortfolioWorld` means the visitor stares
- * at a blank canvas while the boat's GLB downloads — this is what they see
- * instead, so the shot opens on white rather than on nothing. Once the intro
- * leaves `'pending'` (the rig has mounted and the flight, or the reduced-
- * motion skip, has taken over) it fades and then stops rendering entirely,
- * handing off to `IntroClouds`' own whiteout quad for the rest of the descent.
+ * `<Suspense fallback={null}>` around `PortfolioWorld` means the canvas is
+ * blank while the boat's GLB downloads. The visitor does not look at the veil
+ * for that, though: `index.html` carries a static copy of the title card above
+ * it (`#boot`), painted before any script ran, and that is what they read. This
+ * component's job is to end it. Once the intro leaves `'pending'` the 3D title
+ * is already at full opacity underneath, at the same place and size, so the boot
+ * title and the veil dissolve together over it and the eye follows one title
+ * turning into the 3D one. Both are then removed; `IntroClouds`' own whiteout
+ * quad carries the rest of the descent.
+ *
+ * `#boot` lives outside `#root` so the page can paint it first, which puts it
+ * outside React's reach too: this adds a class to it and removes it by hand,
+ * the one place the app touches the DOM that way. The 0.15 s delay on both
+ * fades is there so the canvas has certainly drawn a frame of the title before
+ * either starts to thin.
  */
 export function IntroVeil() {
   const intro = useSceneStore((s) => s.intro)
@@ -22,7 +35,11 @@ export function IntroVeil() {
 
   useEffect(() => {
     if (intro === 'pending') return
-    timeout.current = setTimeout(() => setMounted(false), FADE_MS)
+    document.getElementById('boot')?.classList.add('boot-leaving')
+    timeout.current = setTimeout(() => {
+      document.getElementById('boot')?.remove()
+      setMounted(false)
+    }, FADE_MS)
     return () => clearTimeout(timeout.current)
   }, [intro])
 

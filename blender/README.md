@@ -299,17 +299,19 @@ renders. Vercel builds from GitHub and has no Blender, so the exported asset has
 to be in the repo -- it is the boundary between this pipeline and the app.
 Rebuild it and commit the result whenever the model changes.
 
-It is now 4.7 MB for 33,000 faces, up from 786 KB for 18,000. The faces are the
-detailing -- rope, the outboard, the fit-out, and the bevel on every hard edge
--- but they are only half the story: 28 texture images account for 2.4 MB of
-it, or 53%. That is worth measuring before optimising the wrong half, and it is
-two lines of `struct` and `json` against the GLB's own header to measure.
-
-If the size becomes a problem there are two levers, in this order. Textures
-first: they are generated, so their resolution is a constant in `materials.py`
-and every one of them can be halved without touching geometry. Mesh compression
--- Draco or meshopt -- second. Splitting the asset up is still not a lever, for
-the reasons in `build.py`.
+The committed file is Meshopt-compressed with WebP textures, which took it from
+6.97 MB to 3.65 MB (3.98 MB to 2.49 MB on the wire, brotli q5). Blender's own
+Meshopt pass quantises positions and normals by up to 6 mm and 1.6 degrees and
+cannot be told not to, so `build.py` swaps that filter out: streams are rounded
+to a fixed grid (0.06 mm for positions) and compressed losslessly, and every
+attribute still decodes to plain Float32 that `Boat.tsx` can read from `.array`.
+Textures are re-encoded one by one: base colours at WebP q88, roughness at q95,
+normal maps lossless, with the error against the source pixels printed in the
+build log. `npm run model:build -- --raw --glb PATH` writes the old uncompressed
+file to a scratch path for comparison. Further savings, if wanted, are in
+tangents on the 35 meshes whose material has no normal map, and in the lossless
+normal maps (about 1 MB). Splitting the asset up is still not a lever, for the
+reasons in `build.py`.
 
 ## The .blend is a build artifact
 
