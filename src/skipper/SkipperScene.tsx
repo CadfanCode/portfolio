@@ -7,14 +7,14 @@ import { useQualityStore } from '../state/useQualityStore'
 import { sampleConditions } from '../scene/conditions'
 import { sampleHeight } from '../scene/water/waves'
 import { WIND_DIR, heelAngle } from '../scene/wind'
+import { useSceneStore } from '../state/useSceneStore'
 import { MODEL_URLS, pickVariant } from './assets'
-import { SKIPPER } from './config'
 import { disposeTree } from './dispose'
 import { fadeUniform, figureFillUniform, fillUniform, logoFillUniform } from './ditherFade'
 import { YACHT } from './dims'
-import { berthFor, sampleArrival, sampleDeparture } from './path'
+import { sampleDeparture } from './path'
 import type { PathSample } from './path'
-import { approach, fitHullPlane, heelFor, tackOf, TACK_RATE } from './sailing'
+import { approach, fitHullPlane, tackOf, TACK_RATE } from './sailing'
 import type { HullPlane } from './sailing'
 import { SkipperBubble } from './SkipperBubble'
 import { prepareFigure } from './prepareFigure'
@@ -32,13 +32,15 @@ import { timed, warmUp } from './warmUp'
  */
 const PITCH_GAIN = 0.55
 const ROLL_GAIN = 0.65
-/** The path's near-berth speed ceiling, which is what a full heel is authored against. */
-const HEEL_SPEED = 3.7
-/** How long a visit cut short mid-approach takes to dissolve while it keeps sailing. */
-const CUT_FADE_S = 3
+/** How long he takes to dissolve in, when his models arrive too late to be there from the start. */
+const APPEAR_S = 2
+/**
+ * A camera closer than this to the hull's centreline, in metres, and below the masthead
+ * is inside the yacht, which is hidden rather than clipped through. The outside view
+ * orbits over her rig, which is why height counts.
+ */
+const CAMERA_CLEARANCE = 2
 
-/** Closer than this to the hull's centreline, in metres, and the yacht is hidden rather than clipped through. */
-const CAMERA_CLEARANCE = 4
 /** Longest frame step the turn rate is derived from, so a stalled tab does not read as a spin. */
 const MAX_DT = 0.1
 
@@ -48,7 +50,7 @@ const LOGO_FILL = 0.42
 const FIGURE_FILL = 0.4
 
 const sample: PathSample = { x: 0, z: 0, theta: 0, speed: 0, fade: 1 }
-const motion: Motion = { speed: 0, turnRate: 0, tack: 1 }
+const motion: Motion = { speed: 0, range: 0, turnRate: 0, tack: 1 }
 const plane: HullPlane = { heave: 0, pitch: 0, roll: 0 }
 
 // The sea's clock for `seaAt`, a stable function so the frame loop allocates no closure.
@@ -56,6 +58,12 @@ let seaT = 0
 let seaAmp = 0
 const seaAt = (x: number, z: number): number => sampleHeight(x, z, seaT, seaAmp)
 const camLocal = new Vector3()
+
+// Chosen and requested as this module loads, so the models download beside the boat's.
+const URLS = MODEL_URLS[pickVariant(useQualityStore.getState().tier, window.matchMedia?.('(pointer: coarse)').matches ?? false)]
+// No Draco: the models are Meshopt-compressed, and the Draco decoder is a CDN fetch.
+useGLTF.preload(URLS.yacht, false, true)
+useGLTF.preload(URLS.skipper, false, true)
 
 let gate: Promise<void> | undefined
 /** One promise, resolved on the next animation frame, stable across renders as `use` needs. */
@@ -70,7 +78,7 @@ const frameGate = (): Promise<void> => (gate ??= new Promise((resolve) => reques
 let generation = 0
 
 /**
- * The yacht and its skipper, riding the real path and the real sea.
+ * The yacht and its skipper, keeping station alongside on the real sea, then sailing away.
  * Mounted in `worldFrame` so it rocks with the horizon like the other vessels.
  */
 export default function SkipperScene() {
@@ -80,28 +88,14 @@ export default function SkipperScene() {
   const group = useRef<Group>(null)
   const send = useSkipperStore((s) => s.send)
   useSkipperVoice()
-  // Fixed at load: a phone rotated mid-visit must not make him jump (see `path.ts`).
-  const [berth] = useState(() => berthFor(window.innerWidth / window.innerHeight))
-  const [urls] = useState(
-    () =>
-      MODEL_URLS[
-        pickVariant(useQualityStore.getState().tier, window.matchMedia?.('(pointer: coarse)').matches ?? false)
-      ],
-  )
-
-  // No Draco: the models are Meshopt-compressed, and the Draco decoder is a CDN fetch.
-  const yachtGltf = useGLTF(urls.yacht, false, true)
+  const yachtGltf = useGLTF(URLS.yacht, false, true)
   const [parts] = useState(() => timed('prepareYacht', () => prepareYacht(yachtGltf.scene)))
   // A frame between the two parses, so the one frame does not pay for both.
   use(frameGate())
-  const skipperGltf = useGLTF(urls.skipper, false, true)
+  const skipperGltf = useGLTF(URLS.skipper, false, true)
   const [rig] = useState(() => timed('prepareFigure', () => prepareFigure(skipperGltf.scene, skipperGltf.animations)))
 
-  // Last phase and arrival time seen, to tell a visit cut short on the way in
-  // from one that left from alongside.
-  const lastPhase = useRef(getLiveSkipper().phase)
-  const lastArrivalT = useRef(0)
-  const cutAtT = useRef<number | null>(null)
+  const appeared = useRef<number | null>(null)
   const lastTheta = useRef<number | null>(null)
   const tack = useRef<number | null>(null)
 
@@ -127,13 +121,13 @@ export default function SkipperScene() {
           disposeTree(rig.root)
           rig.mixer.stopAllAction()
           rig.mixer.uncacheRoot(rig.root)
-          useGLTF.clear(urls.yacht)
-          useGLTF.clear(urls.skipper)
+          useGLTF.clear(URLS.yacht)
+          useGLTF.clear(URLS.skipper)
           fadeUniform.value = 1
         }, 0)
       })
     }
-  }, [gl, camera, root, send, parts, rig, urls])
+  }, [gl, camera, root, send, parts, rig])
 
   useFrame((state, delta) => {
     const g = group.current
@@ -141,30 +135,21 @@ export default function SkipperScene() {
     const live = getLiveSkipper()
     const phase = live.phase
 
-    if (phase === 'loading' || phase === 'idle' || phase === 'gone') {
+    if (phase === 'loading' || phase === 'gone') {
       g.visible = false
       return
     }
 
-    if (phase === 'approaching') lastArrivalT.current = live.t
-    if (phase === 'departing' && lastPhase.current === 'approaching' && lastArrivalT.current < SKIPPER.timings.arriveS) {
-      cutAtT.current = lastArrivalT.current
+    // Ready before the clouds part, he is simply there. Any later and he would pop into
+    // an open view, so he dissolves in instead.
+    if (appeared.current === null) {
+      const intro = useSceneStore.getState().intro
+      appeared.current = intro === 'pending' || intro === 'holding' ? 1 : 0
     }
-    lastPhase.current = phase
+    appeared.current = Math.min(1, appeared.current + Math.min(delta, MAX_DT) / APPEAR_S)
 
-    let fade: number
-    if (phase === 'departing' && cutAtT.current === null) {
-      sampleDeparture(berth, live.t, sample)
-      fade = sample.fade
-    } else if (cutAtT.current !== null) {
-      // Cut short: keep sailing the arrival from where he was and dissolve over a few seconds.
-      sampleArrival(berth, cutAtT.current + live.t, sample)
-      fade = Math.min(sample.fade, 1 - live.t / CUT_FADE_S)
-    } else {
-      // Alongside, from the greeting on: the arrival's last sample, held.
-      sampleArrival(berth, phase === 'approaching' ? live.t : SKIPPER.timings.arriveS, sample)
-      fade = sample.fade
-    }
+    sampleDeparture(phase === 'departing' ? live.t : 0, sample)
+    const fade = Math.min(sample.fade, appeared.current)
 
     fadeUniform.value = Math.max(fade, 0)
 
@@ -190,7 +175,9 @@ export default function SkipperScene() {
     const wantTack = tackOf(theta, WIND_DIR)
     tack.current = tack.current === null ? wantTack : approach(tack.current, wantTack, TACK_RATE, dtc)
     motion.tack = tack.current
-    const heel = heelFor(heelAngle(c.wind, t), tack.current, sample.speed, HEEL_SPEED)
+    // The same lean as the visitor's own boat, to leeward: the two sail in company, and
+    // one of them bolt upright beside the other would look broken.
+    const heel = Math.abs(heelAngle(c.wind, t)) * tack.current
 
     g.position.set(x, plane.heave, z)
     // YXZ so pitch and roll are about the hull's own axes at any heading, not the world's.
@@ -199,13 +186,13 @@ export default function SkipperScene() {
     const dTheta = lastTheta.current === null ? 0 : Math.atan2(Math.sin(theta - lastTheta.current), Math.cos(theta - lastTheta.current))
     lastTheta.current = theta
     motion.speed = sample.speed
+    motion.range = Math.hypot(x, z)
     motion.turnRate = dTheta / Math.max(Math.min(delta, MAX_DT), 1e-3)
 
-    // Hidden rather than clipped through when the camera is at his rail, along the
-    // hull's centreline: nearer than the clearance to the line from bow to stern.
     g.worldToLocal(camLocal.copy(camera.position))
     const along = Math.max(Math.abs(camLocal.z) - hl, 0)
-    g.visible = fadeUniform.value > 0 && Math.hypot(camLocal.x, along) > CAMERA_CLEARANCE
+    const aboard = camLocal.y < YACHT.mastTop && Math.hypot(camLocal.x, along) < CAMERA_CLEARANCE
+    g.visible = fadeUniform.value > 0 && !aboard
   })
 
   return (

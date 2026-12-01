@@ -2,7 +2,7 @@ import { FrontSide, MeshBasicMaterial, Quaternion } from 'three'
 import type { Group, Material, Mesh, Object3D } from 'three'
 import { materialsOf } from './dispose'
 import { ditherFade } from './ditherFade'
-import { bakeToRoot, matchFlutterWeights, moveFlutterAttribute, patchSail } from './sailMaterial'
+import { bakeToRoot, matchFlutterWeights, moveFlutterAttribute, patchSail, patchSailLogo } from './sailMaterial'
 import type { YachtParts } from './Yacht'
 
 // Draws before the sea (render order 0), so the sea's depth test is made against
@@ -87,7 +87,7 @@ export function prepareYacht(root: Group): YachtParts {
           mat.polygonOffsetFactor = -4
           mat.polygonOffsetUnits = -8
         }
-        ditherFade(mat, logo ? 'sail-logo' : 'sail', patchSail)
+        ditherFade(mat, logo ? 'sail-logo' : 'sail', logo ? patchSailLogo : patchSail)
       } else {
         ditherFade(mat, logo ? 'logo' : 'solid')
       }

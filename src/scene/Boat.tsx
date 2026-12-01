@@ -1,4 +1,5 @@
 import { useGLTF } from '@react-three/drei'
+import { takeBoatDownload } from '../bootProgress'
 import { useFrame } from '@react-three/fiber'
 import { useLayoutEffect, useRef } from 'react'
 import { Mesh, Object3D, Vector3, Vector4 } from 'three'
@@ -492,4 +493,5 @@ export function Boat() {
   )
 }
 
-useGLTF.preload(modelUrl)
+// Draco and Meshopt as `useGLTF` defaults them.
+useGLTF.preload(modelUrl, true, true, takeBoatDownload)

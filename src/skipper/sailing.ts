@@ -75,15 +75,6 @@ export function approach(current: number, target: number, rate: number, dt: numb
   return current + Math.max(-step, Math.min(step, target - current))
 }
 
-/**
- * Heel in radians about the hull's +Z, where positive leans to port. It leans away
- * from the wind, so wind from starboard (tack +1) is positive; the size is the
- * weather's, and it eases in with speed because a yacht that is stopped is upright.
- */
-export function heelFor(heelMagnitude: number, tack: number, speed: number, fullSpeed: number): number {
-  return Math.abs(heelMagnitude) * tack * Math.min(Math.max(speed / fullSpeed, 0), 1)
-}
-
 /** 0 with the wind well on a side, rising to 1 head to wind: the sails spill and shake. */
 export function luffOf(tack: number): number {
   return Math.max(0, 1 - Math.abs(tack) / 0.5)

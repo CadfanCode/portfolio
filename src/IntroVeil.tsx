@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { bootHold, bootLeave } from './bootProgress'
+import { TITLE_FADE_OUT_START } from './scene/introFlight'
 import { useSceneStore } from './state/useSceneStore'
 import './IntroVeil.css'
 
@@ -41,6 +43,17 @@ export function IntroVeil() {
       setMounted(false)
     }, FADE_MS)
     return () => clearTimeout(timeout.current)
+  }, [intro])
+
+  // The loading bar outlives the boot title: it fills through the title hold and goes
+  // with the title, or at once when the visitor skips ahead.
+  useEffect(() => {
+    if (intro === 'pending') return
+    if (intro !== 'holding') return bootLeave()
+    const left = Math.max(TITLE_FADE_OUT_START - useSceneStore.getState().holdHead, 0)
+    bootHold(left)
+    const id = setTimeout(bootLeave, left * 1000)
+    return () => clearTimeout(id)
   }, [intro])
 
   if (!mounted) return null

@@ -6,7 +6,7 @@
   position: relative;
   box-sizing: border-box;
   width: max-content;
-  max-width: min(280px, calc(100vw - 24px));
+  max-width: min(340px, calc(100vw - 24px));
   padding: 14px 18px 14px 16px;
 
   font: inherit;
@@ -24,6 +24,10 @@
   margin: 0 12px 10px 0;
   font-weight: 600;
   text-align: left;
+}
+
+.skipper-message__text:last-child {
+  margin: 0;
 }
 
 .skipper-message__actions {

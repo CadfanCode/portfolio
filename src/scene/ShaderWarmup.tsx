@@ -2,6 +2,8 @@ import { useThree } from '@react-three/fiber'
 import { useEffect } from 'react'
 import { HalfFloatType, WebGLRenderTarget } from 'three'
 import type { Material, Object3D, Texture } from 'three'
+import { bootBuilt, bootTextures } from '../bootProgress'
+import { skipperSettled } from '../skipper'
 import { useSceneStore } from '../state/useSceneStore'
 
 /** Longest the opening may be held for the warm-up before it starts anyway. */
@@ -79,6 +81,7 @@ export function ShaderWarmup() {
       cancelAnimationFrame(frame)
       markReady()
     }
+    bootBuilt()
     const timeout = setTimeout(finish, TIMEOUT_MS)
 
     const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType })
@@ -99,14 +102,20 @@ export function ShaderWarmup() {
         target.dispose()
         if (cancelled) return
         const queue = collectTextures(scene)
+        const total = queue.length
         const step = () => {
           if (cancelled) return
           const until = performance.now() + UPLOAD_BUDGET_MS
           do {
             const texture = queue.pop()
-            if (!texture) return finish()
+            if (!texture) {
+              // The yacht alongside warms itself; it should be there when the clouds part.
+              void skipperSettled().then(finish)
+              return
+            }
             gl.initTexture(texture)
           } while (performance.now() < until)
+          bootTextures(total - queue.length, total)
           frame = requestAnimationFrame(step)
         }
         step()

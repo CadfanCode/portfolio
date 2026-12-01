@@ -1,9 +1,9 @@
 import { Euler, Vector3 } from 'three'
 import { describe, expect, it } from 'vitest'
 import { WIND_DIR } from '../scene/wind'
-import { berthFor, sampleDeparture } from './path'
+import { BERTH, sampleDeparture } from './path'
 import type { PathSample } from './path'
-import { approach, fitHullPlane, heelFor, luffOf, sideOf, tackOf } from './sailing'
+import { approach, fitHullPlane, luffOf, sideOf, tackOf } from './sailing'
 import type { HullPlane } from './sailing'
 
 const HL = 4.75
@@ -45,14 +45,9 @@ describe('fitHullPlane with order YXZ', () => {
 
 describe('tackOf', () => {
   const s: PathSample = { x: 0, z: 0, theta: 0, speed: 0, fade: 1 }
-  it('is above 0.5 at both berths', () => {
-    for (const aspect of [1920 / 1080, 390 / 844]) {
-      expect(tackOf(berthFor(aspect).theta, WIND_DIR)).toBeGreaterThan(0.5)
-    }
-  })
-  it('is below -0.5 on the final departure leg', () => {
-    sampleDeparture(berthFor(1920 / 1080), 55, s)
-    expect(tackOf(s.theta, WIND_DIR)).toBeLessThan(-0.5)
+  it('has the wind on the port side from the berth to the horizon, as the visitor has', () => {
+    expect(tackOf(BERTH.theta, WIND_DIR)).toBeLessThan(-0.5)
+    for (let t = 0; t <= 55; t++) expect(tackOf(sampleDeparture(t, s).theta, WIND_DIR)).toBeLessThan(-0.5)
   })
   it('is -1 to 1 and smooth through the wind', () => {
     let last = tackOf(0, WIND_DIR)
@@ -66,11 +61,6 @@ describe('tackOf', () => {
 })
 
 describe('the tack helpers', () => {
-  it('heels to port, positive, with the wind on the starboard side', () => {
-    expect(heelFor(-0.16, 1, 3.7, 3.7)).toBeCloseTo(0.16)
-    expect(heelFor(-0.16, -1, 3.7, 3.7)).toBeCloseTo(-0.16)
-    expect(heelFor(-0.16, 1, 0, 3.7)).toBe(0)
-  })
   it('limits how fast a swap goes', () => {
     expect(approach(-1, 1, 0.8, 1)).toBeCloseTo(-0.2)
     expect(approach(0.9, 1, 0.8, 1)).toBe(1)

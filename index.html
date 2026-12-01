@@ -41,8 +41,11 @@
       body {
         background: #cfdae4;
       }
-      #boot {
+      #boot,
+      #boot-progress {
         --card-w: min(109.2svh, 61.4vw);
+      }
+      #boot {
         position: fixed;
         inset: 0;
         z-index: 21;
@@ -53,11 +56,13 @@
         transition: opacity 1.1s ease-out 0.15s;
       }
       @media (max-aspect-ratio: 108/100) {
-        #boot {
+        #boot,
+        #boot-progress {
           --card-w: min(66.3svh, 86vw);
         }
       }
-      #boot.boot-leaving {
+      #boot.boot-leaving,
+      #boot-progress.boot-leaving {
         opacity: 0;
       }
       .boot-card {
@@ -109,74 +114,63 @@
         padding-left: 0.275em;
         color: #3a78b4;
       }
-      .boot-hint {
-        position: absolute;
-        left: 0;
-        right: 0;
-        top: 88%;
-        margin: 0;
-        font-size: max(12px, calc(var(--card-w) * 0.022));
-        letter-spacing: 0.08em;
-        color: #36527a;
-        opacity: 0;
-        animation:
-          boot-hint-in 0.6s ease-out 1.2s both,
-          boot-hint-breathe 2.4s ease-in-out 1.8s infinite alternate;
+      /* The loading bar. Its own element rather than part of the card, because it
+         outlives it: the boot title hands over to the 3D one when the world is
+         ready, and the bar stays until that one leaves for the boat. Driven by
+         `bootProgress.ts`, and before that by the boat's own download (`preloadBoat.ts`). */
+      #boot-progress {
+        position: fixed;
+        left: 50%;
+        top: calc(50% + var(--card-w) * 0.2);
+        z-index: 22;
+        width: clamp(200px, var(--card-w) * 0.5, 480px);
+        transform: translateX(-50%);
+        pointer-events: none;
+        font-family: system-ui, 'Segoe UI', Roboto, sans-serif;
+        text-align: center;
+        transition: opacity 0.4s ease-out;
       }
-      .boot-leaving .boot-hint {
-        animation: boot-hint-out 0.25s ease-out both;
+      .boot-progress__track {
+        height: 8px;
+        overflow: hidden;
+        background: rgb(47 106 168 / 0.2);
+        border-radius: 4px;
+      }
+      .boot-progress__fill {
+        height: 100%;
+        background: #2f6aa8;
+        border-radius: 4px;
+        transform-origin: 0 50%;
+        animation: boot-creep 1s ease-out both;
+      }
+      .boot-progress__label {
+        margin: 10px 0 0;
+        font-size: max(13px, calc(var(--card-w) * 0.02));
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.2;
+        letter-spacing: 0.06em;
+        color: #2c4870;
+      }
+      @keyframes boot-creep {
+        from {
+          transform: scaleX(0);
+        }
+        to {
+          transform: scaleX(0.03);
+        }
       }
       @keyframes boot-in {
         from {
           opacity: 0;
         }
       }
-      @keyframes boot-hint-in {
-        from {
-          opacity: 0;
-          transform: translateY(4px);
-        }
-        to {
-          opacity: 0.9;
-          transform: none;
-        }
-      }
-      @keyframes boot-hint-breathe {
-        from {
-          opacity: 0.9;
-          transform: none;
-        }
-        to {
-          opacity: 0.6;
-          transform: translateY(-2px);
-        }
-      }
-      @keyframes boot-hint-out {
-        to {
-          opacity: 0;
-        }
-      }
-      /* No motion for a visitor who asked for none: the hint still appears
-         at 1.2 s, as a single step rather than a tween, and the card is simply
-         there. The handover fade stays; it is a dissolve, not movement. */
+      /* No motion for a visitor who asked for none: the card is simply there. The
+         bar still fills, because it is information, and the handover fade stays;
+         it is a dissolve, not movement. */
       @media (prefers-reduced-motion: reduce) {
         .boot-card {
           animation: none;
-        }
-        .boot-hint {
-          animation: boot-hint-show 1ms steps(1, end) 1.2s both;
-        }
-        .boot-leaving .boot-hint {
-          animation: none;
-          opacity: 0;
-        }
-      }
-      @keyframes boot-hint-show {
-        from {
-          opacity: 0;
-        }
-        to {
-          opacity: 0.9;
         }
       }
     </style>
@@ -187,8 +181,18 @@
       <div class="boot-card">
         <div class="boot-name">Cai Birch</div>
         <div class="boot-sub">Software Developer</div>
-        <p class="boot-hint" role="status">Setting sail…</p>
       </div>
+    </div>
+    <div
+      id="boot-progress"
+      role="progressbar"
+      aria-label="Loading"
+      aria-valuemin="0"
+      aria-valuemax="100"
+      aria-valuenow="0"
+    >
+      <div class="boot-progress__track"><div class="boot-progress__fill"></div></div>
+      <p class="boot-progress__label">Loading</p>
     </div>
     <!-- After the boot title, not in the head: a stylesheet in the head blocks
          the first paint until a third-party server has answered, and the title

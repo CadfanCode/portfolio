@@ -6,15 +6,13 @@ export type SkipperLine = { id: string; text: { en: string; sv?: string } }
 
 /** Every duration in the skipper's visit, in seconds, except the reading speed. */
 export type SkipperTimings = {
-  /** Cockpit idle time before the yacht is summoned. */
+  /** Time with the visitor's attention before he hails them. */
   startDelayS: number
-  /** Sail-in time from the horizon to alongside. */
-  arriveS: number
   greetS: number
   /** How long the bubble lingers once the speech is read. */
   holdS: number
-  /** How long a held arrival waits for the visitor to come back before leaving. */
-  awayWaitS: number
+  /** How long his answer to a closed bubble stays up. */
+  replyS: number
   farewellS: number
   departS: number
   readWordsPerS: number
@@ -29,6 +27,8 @@ export const SKIPPER: {
   locale: Locale
   link: string
   lines: readonly SkipperLine[]
+  /** What he says when the bubble is closed without following the link. */
+  reply: SkipperLine
   timings: SkipperTimings
 } = {
   enabled: true,
@@ -41,12 +41,12 @@ export const SKIPPER: {
     { id: 'learned', text: { en: "I learned everything I know on SkepparKlar. Well, nearly everything. I still can't park." } },
     { id: 'courses', text: { en: 'Förarintyg, Kustskepparintyg, VHF... it\'s all on SkepparKlar! Go on, have a look!' } },
   ],
+  reply: { id: 'landlubber', text: { en: 'Ok, suit yourself landlubber! Sail safe!' } },
   timings: {
-    startDelayS: 4,
-    arriveS: 35,
+    startDelayS: 1.5,
     greetS: 2.5,
     holdS: 14,
-    awayWaitS: 60,
+    replyS: 4,
     farewellS: 2.5,
     departS: 55,
     readWordsPerS: 2.6,

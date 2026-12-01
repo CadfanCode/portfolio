@@ -5,7 +5,8 @@ import { useAudioStore } from '../state/useAudioStore'
 import { bubbleVisible, voiceAllowed } from './machine'
 import { createVoice, clipUrl } from './voice'
 import type { Voice } from './voice'
-import { useCockpitIdle } from './useCockpitIdle'
+import { useAttending } from './useAttending'
+import { SKIPPER } from './config'
 import { setSpeechS, useSkipperStore } from './useSkipperStore'
 
 /** What the speaker button needs to know, published by `useSkipperVoice` for the bubble to read. */
@@ -33,7 +34,7 @@ export function useSkipperVoice(): void {
   const state = useSkipperStore((s) => s.state)
   const phase = state.phase
   const lineId = useSkipperStore((s) => s.line.id)
-  const idle = useCockpitIdle()
+  const idle = useAttending()
   const enabled = useAudioStore((s) => s.enabled)
 
   const voice = useRef<Voice | null>(null)
@@ -43,11 +44,9 @@ export function useSkipperVoice(): void {
   const live = useRef({ phase, idle, enabled })
   live.current = { phase, idle, enabled }
 
-  const started = phase !== 'idle' && phase !== 'gone'
+  const started = phase !== 'gone'
 
-  // Fetch and decode begin with the visit, in parallel with the loading and the
-  // approach, so `loaded` is never held up and the clip is ready thirty seconds
-  // before it is wanted.
+  // Fetch and decode begin with the visit, in parallel with the loading, so nothing is held up and the clip is ready before it is wanted.
   useEffect(() => {
     if (!started || voice.current) return
     const ctx = getSoundscape()?.context
@@ -106,14 +105,40 @@ export function useSkipperVoice(): void {
     if (ctx.state === 'running' && voiceAllowed(s, idle)) voice.current?.play()
   }, [phase, idle])
 
+  // His answer to a closed bubble, fetched with the first line so it can follow on at once.
+  const reply = useRef<Voice | null>(null)
+  useEffect(() => {
+    const ctx = getSoundscape()?.context
+    const url = clipUrl(SKIPPER.reply.id)
+    if (!started || !ctx || !url) return
+    const v = createVoice(ctx, url)
+    v.load().then(
+      () => (reply.current = v),
+      () => undefined,
+    )
+    return () => {
+      v.dispose()
+      reply.current = null
+    }
+  }, [started])
+  useEffect(() => {
+    if (phase !== 'replying') return
+    voice.current?.fade()
+    if (live.current.enabled && getSoundscape()?.context.state === 'running') reply.current?.play()
+  }, [phase])
+
   // Anything that takes the bubble away takes the voice with it: an exhibit, the
   // cabin, a close-up, the farewell. A tap during `waiting` may still have played.
   const shown = bubbleVisible(state, idle)
   useEffect(() => {
-    if (!shown) voice.current?.fade()
+    if (shown) return
+    voice.current?.fade()
+    reply.current?.fade()
   }, [shown])
   // Muting suspends the context, which would freeze a fading clip mid-word, so it stops outright.
   useEffect(() => {
-    if (!enabled) voice.current?.stop()
+    if (enabled) return
+    voice.current?.stop()
+    reply.current?.stop()
   }, [enabled])
 }

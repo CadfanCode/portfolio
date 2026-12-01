@@ -7,7 +7,7 @@ import skipperLo from '../assets/models/skipper/skipper-lo.glb?url'
 /** Which of the two authored resolutions of the yacht and the skipper to load. */
 export type Variant = 'hi' | 'lo'
 
-/** Both models' URLs per variant. Never preloaded: nobody pays for them until a visit starts. */
+/** Both models' URLs per variant. Only `SkipperScene` fetches them, and only when there is to be a visit. */
 export const MODEL_URLS: Record<Variant, { yacht: string; skipper: string }> = {
   hi: { yacht: yachtHi, skipper: skipperHi },
   lo: { yacht: yachtLo, skipper: skipperLo },
