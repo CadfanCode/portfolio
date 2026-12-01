@@ -1,15 +1,15 @@
 import { useFrame, useThree } from '@react-three/fiber'
 import { useGLTF } from '@react-three/drei'
-import { useEffect, useRef, useState } from 'react'
-import { HalfFloatType, Vector3, WebGLRenderTarget } from 'three'
-import type { Group, Mesh } from 'three'
+import { use, useEffect, useRef, useState } from 'react'
+import { Vector3 } from 'three'
+import type { Group } from 'three'
 import { useQualityStore } from '../state/useQualityStore'
 import { sampleConditions } from '../scene/conditions'
 import { sampleHeight } from '../scene/water/waves'
 import { WIND_DIR, heelAngle } from '../scene/wind'
 import { MODEL_URLS, pickVariant } from './assets'
 import { SKIPPER } from './config'
-import { disposeTree, materialsOf, texturesOf } from './dispose'
+import { disposeTree } from './dispose'
 import { fadeUniform, figureFillUniform, fillUniform, logoFillUniform } from './ditherFade'
 import { YACHT } from './dims'
 import { berthFor, sampleArrival, sampleDeparture } from './path'
@@ -24,6 +24,7 @@ import { Yacht } from './Yacht'
 import type { Motion } from './Yacht'
 import { getLiveSkipper, useSkipperStore } from './useSkipperStore'
 import { useSkipperVoice } from './useSkipperVoice'
+import { timed, warmUp } from './warmUp'
 
 /**
  * Gains on the raw wave slopes, matching `Traffic.tsx` and `PortfolioWorld.tsx`
@@ -56,12 +57,17 @@ let seaAmp = 0
 const seaAt = (x: number, z: number): number => sampleHeight(x, z, seaT, seaAmp)
 const camLocal = new Vector3()
 
+let gate: Promise<void> | undefined
+/** One promise, resolved on the next animation frame, stable across renders as `use` needs. */
+const frameGate = (): Promise<void> => (gate ??= new Promise((resolve) => requestAnimationFrame(() => resolve())))
+
 /**
- * Frees the models once the scene has really gone. Deferred a tick and cancelled
- * by a remount, because StrictMode unmounts and remounts the same effect at once
- * and must not find its geometry disposed and its cache entry cleared.
+ * Counts mounts. The models are freed once the scene has really gone, which is
+ * told from a StrictMode remount (the same effect unmounted and mounted again at
+ * once, and not to find its geometry disposed and its cache entry cleared) by
+ * whether a newer mount has started since.
  */
-let pendingDispose: ReturnType<typeof setTimeout> | undefined
+let generation = 0
 
 /**
  * The yacht and its skipper, riding the real path and the real sea.
@@ -85,9 +91,11 @@ export default function SkipperScene() {
 
   // No Draco: the models are Meshopt-compressed, and the Draco decoder is a CDN fetch.
   const yachtGltf = useGLTF(urls.yacht, false, true)
+  const [parts] = useState(() => timed('prepareYacht', () => prepareYacht(yachtGltf.scene)))
+  // A frame between the two parses, so the one frame does not pay for both.
+  use(frameGate())
   const skipperGltf = useGLTF(urls.skipper, false, true)
-  const [parts] = useState(() => prepareYacht(yachtGltf.scene))
-  const [rig] = useState(() => prepareFigure(skipperGltf.scene, skipperGltf.animations))
+  const [rig] = useState(() => timed('prepareFigure', () => prepareFigure(skipperGltf.scene, skipperGltf.animations)))
 
   // Last phase and arrival time seen, to tell a visit cut short on the way in
   // from one that left from alongside.
@@ -100,47 +108,30 @@ export default function SkipperScene() {
   useEffect(() => {
     const g = group.current
     if (!g) return
-    clearTimeout(pendingDispose)
+    const mine = ++generation
     let cancelled = false
-    const target = new WebGLRenderTarget(1, 1, { type: HalfFloatType })
-    // Compiled and uploaded while still invisible, but compile only sees what is
-    // visible when it is called, so he is switched on for the call and off again
-    // before any frame can draw him.
-    g.visible = true
-    // The post stack draws into an offscreen half-float target with tone mapping
-    // left to its own pass, and three.js keys its programs on that: compiled against
-    // the canvas they would be the wrong variants and the first real frame would
-    // compile again. compileAsync starts its compiles synchronously, so the target
-    // only needs to be current for the call itself.
-    const previous = gl.getRenderTarget()
-    gl.setRenderTarget(target)
-    const compiled = gl.compileAsync(g, camera, root)
-    gl.setRenderTarget(previous)
-    void compiled
-      .then(() => {
-        g.traverse((o) => {
-          const mesh = o as Mesh
-          if (!mesh.isMesh) return
-          for (const m of materialsOf(mesh)) for (const tex of texturesOf(m)) gl.initTexture(tex)
-        })
-      })
+    const warm = warmUp(gl, camera, root, g, () => cancelled)
       .catch(() => undefined)
       .then(() => {
         g.visible = false
-        target.dispose()
         if (!cancelled) send({ type: 'loaded' })
       })
     return () => {
       cancelled = true
-      pendingDispose = setTimeout(() => {
-        disposeTree(parts.root)
-        disposeTree(rig.root)
-        rig.mixer.stopAllAction()
-        rig.mixer.uncacheRoot(rig.root)
-        useGLTF.clear(urls.yacht)
-        useGLTF.clear(urls.skipper)
-        fadeUniform.value = 1
-      }, 0)
+      // Nothing is freed until the warm-up in hand has stopped using it, and not at all
+      // if a remount (StrictMode does this at once) has taken the same models over.
+      void warm.then(() => {
+        setTimeout(() => {
+          if (generation !== mine) return
+          disposeTree(parts.root)
+          disposeTree(rig.root)
+          rig.mixer.stopAllAction()
+          rig.mixer.uncacheRoot(rig.root)
+          useGLTF.clear(urls.yacht)
+          useGLTF.clear(urls.skipper)
+          fadeUniform.value = 1
+        }, 0)
+      })
     }
   }, [gl, camera, root, send, parts, rig, urls])
 

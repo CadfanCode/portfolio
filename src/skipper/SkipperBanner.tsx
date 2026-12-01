@@ -1,10 +1,11 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { prefersReducedMotion } from '../scene/introFlight'
-import { SKIPPER } from './config'
+import { SKIPPER, lineText } from './config'
 import { SkipperErrorBoundary } from './SkipperErrorBoundary'
 import { makeSession } from './session'
 import { useCockpitIdle } from './useCockpitIdle'
 import { useSkipperStore } from './useSkipperStore'
+import { speechSeconds } from './voiceState'
 
 // Lazy so the balloon's markup and styles are not in the initial bundle for the
 // great majority of visitors, who never see this. It must not import
@@ -46,6 +47,24 @@ function Waiting() {
   }, [idle])
 
   const show = ready && idle && !done
+  const line = useSkipperStore((s) => s.line)
+  const shown = useRef(false)
+
+  // Shown once: the visitor leaving the cockpit (or anything else hiding it) after it
+  // has appeared ends it, rather than having it pop back up on every return.
+  useEffect(() => {
+    if (show) shown.current = true
+    else if (shown.current) setDone(true)
+  }, [show])
+
+  // And left to itself it goes after the time he would have taken: the reading time,
+  // the hold, and a margin, so it never sits there for good.
+  useEffect(() => {
+    if (!show) return
+    const reading = speechSeconds(lineText(line, SKIPPER.locale), null, SKIPPER.timings)
+    const id = setTimeout(() => setDone(true), (reading + SKIPPER.timings.holdS + 10) * 1000)
+    return () => clearTimeout(id)
+  }, [show, line])
   useEffect(() => {
     if (show) session.mark()
   }, [show])

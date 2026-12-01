@@ -112,8 +112,8 @@ export function useSkipperVoice(): void {
   useEffect(() => {
     if (!shown) voice.current?.fade()
   }, [shown])
-  // Muting suspends the context, which would freeze the clip mid-word.
+  // Muting suspends the context, which would freeze a fading clip mid-word, so it stops outright.
   useEffect(() => {
-    if (!enabled) voice.current?.fade()
+    if (!enabled) voice.current?.stop()
   }, [enabled])
 }

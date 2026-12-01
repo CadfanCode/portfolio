@@ -15,10 +15,12 @@ export type SkipperState = {
   farewell: Farewell
   /** True once the bubble has shown, so the session gate is only spent on a real greeting. */
   seen: boolean
+  /** The models are compiled and uploaded. A load that finishes while the visitor is away waits here. */
+  loaded: boolean
 }
 
 /** The initial state, before the cockpit has been idle long enough. */
-export const INITIAL: SkipperState = { phase: 'idle', t: 0, awayS: 0, farewell: 'shrug', seen: false }
+export const INITIAL: SkipperState = { phase: 'idle', t: 0, awayS: 0, farewell: 'shrug', seen: false, loaded: false }
 
 /** One frame's worth of facts about the world. */
 export type Tick = {
@@ -62,7 +64,9 @@ export function step(s: SkipperState, e: SkipperEvent, timings: SkipperTimings):
   if (s.phase === 'gone') return s
   if (e.type === 'failed') return to(s, 'gone')
 
-  if (e.type === 'loaded') return s.phase === 'loading' ? to(s, 'approaching') : s
+  // He only sails in once the visitor is at the cockpit to see it: a load that finishes
+  // while they are at the ocean view holds, loaded, until they are back.
+  if (e.type === 'loaded') return s.phase === 'loading' && !s.loaded ? { ...s, loaded: true } : s
 
   if (e.type === 'link' || e.type === 'close') {
     if (s.phase !== 'greeting' && s.phase !== 'speaking' && s.phase !== 'waiting') return s
@@ -80,6 +84,8 @@ export function step(s: SkipperState, e: SkipperEvent, timings: SkipperTimings):
       if (!e.idleAtCockpit) return { ...s, t: 0 }
       if (t >= timings.startDelayS && e.weatherOk) return to(s, 'loading')
       return { ...s, t }
+    case 'loading':
+      return s.loaded && e.idleAtCockpit ? to(s, 'approaching') : s
     case 'approaching':
       if (t < timings.arriveS) return { ...s, t }
       if (e.idleAtCockpit) return to(s, 'greeting', { seen: true })

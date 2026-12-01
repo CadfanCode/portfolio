@@ -58,7 +58,7 @@ export const useSkipperStore = create<SkipperStore>((set) => ({
     const next = step(live, e, SKIPPER.timings)
     const prev = live
     live = next
-    if (next.phase !== prev.phase || next.seen !== prev.seen || next.farewell !== prev.farewell) {
+    if (next.phase !== prev.phase || next.seen !== prev.seen || next.farewell !== prev.farewell || next.loaded !== prev.loaded) {
       set({ state: next })
     }
   },

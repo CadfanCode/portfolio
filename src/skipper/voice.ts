@@ -18,6 +18,8 @@ export type Voice = {
   load: () => Promise<number>
   /** Starts the clip from the top, stopping any copy already playing. */
   play: () => void
+  /** Stops the current copy at once, with no fade. For when the context is about to be suspended. */
+  stop: () => void
   /** Fades the current copy out over `FADE_S` and stops it. Harmless when nothing plays. */
   fade: () => void
   /** Fades, then makes the voice inert for good. */
@@ -93,6 +95,7 @@ export function createVoice(ctx: AudioContext, url: string): Voice {
       current = p
       source.start()
     },
+    stop: stopNow,
     fade,
     dispose() {
       fade()

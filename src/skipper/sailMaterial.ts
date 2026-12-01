@@ -106,8 +106,8 @@ export function bakeToRoot(mesh: Mesh, root: Object3D): void {
 }
 
 /**
- * The decal's exported flutter weight is a flat 1, not the cloth's field, so on its
- * own it would shake at full amplitude on cloth that barely moves. This gives each
+ * A fallback for a decal exported with a flat flutter weight of 1, not the cloth's
+ * field, so on its own it would shake at full amplitude on cloth that barely moves. This gives each
  * decal vertex the cloth's weight there, taken from the three nearest cloth
  * vertices, once at load. Both must already have had `moveFlutterAttribute` applied.
  */
@@ -116,6 +116,10 @@ export function matchFlutterWeights(decal: BufferGeometry, cloth: BufferGeometry
   const pos = decal.getAttribute('position')
   const weights = decal.getAttribute('flutterColor')
   if (!weights) return
+  // Baked weights are the normal case; only a decal that is still flat 1 needs the fallback.
+  let flat = true
+  for (let i = 0; i < weights.count && flat; i++) flat = weights.getX(i) === 1
+  if (!flat) return
   const nearest = [
     { d: Infinity, w: 0 },
     { d: Infinity, w: 0 },

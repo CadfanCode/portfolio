@@ -18,6 +18,7 @@ describe('skipper machine', () => {
     let s = run(INITIAL, T.startDelayS + 0.2)
     expect(s.phase).toBe('loading')
     s = go(s, { type: 'loaded' })
+    s = run(s, 0.1)
     expect(s.phase).toBe('approaching')
     s = run(s, T.arriveS + 0.2)
     expect(s.phase).toBe('greeting')
@@ -69,6 +70,24 @@ describe('skipper machine', () => {
       expect(step(at(p), tick({ atOcean: true }), T).phase).toBe('departing')
     }
     expect(step(at('idle'), tick({ atOcean: true }), T).phase).toBe('idle')
+  })
+  it('holds a finished load until the visitor is back at the cockpit', () => {
+    let s = at('loading')
+    s = run(s, 3, { atOcean: true, idleAtCockpit: false })
+    s = go(s, { type: 'loaded' })
+    expect(s.loaded).toBe(true)
+    // At the ocean view nothing sails in, and nothing departs a yacht nobody has seen.
+    for (let i = 0; i < 200; i++) {
+      s = step(s, tick({ atOcean: true, idleAtCockpit: false }), T)
+      expect(s.phase).toBe('loading')
+    }
+    s = run(s, 0.1)
+    expect(s.phase).toBe('approaching')
+  })
+  it('keeps waiting for a load that is still unfinished', () => {
+    const s = run(at('loading'), 5, { atOcean: true, idleAtCockpit: false })
+    expect(s.phase).toBe('loading')
+    expect(s.loaded).toBe(false)
   })
   it('failed goes to gone, which is terminal', () => {
     expect(go(at('loading'), { type: 'failed' }).phase).toBe('gone')

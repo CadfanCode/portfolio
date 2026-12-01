@@ -26,7 +26,11 @@ export function SkipperMessage({ text, link, onLink, onClose, speakerButton }: S
   // Escape closes only from inside: `onKeyDown` on the card sees nothing unless
   // focus is in it, so a visitor typing to the parrot is never interrupted.
   const onKeyDown = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') onClose()
+    if (e.key !== 'Escape') return
+    // The parrot's chat closes on Escape too, from a listener further out: this one is ours.
+    e.stopPropagation()
+    e.nativeEvent.stopPropagation()
+    onClose()
   }
 
   return (

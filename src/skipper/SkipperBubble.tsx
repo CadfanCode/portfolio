@@ -1,5 +1,5 @@
 import { Html } from '@react-three/drei'
-import { useCallback, useEffect, useRef } from 'react'
+import { useCallback, useRef } from 'react'
 import { Vector3 } from 'three'
 import type { Camera, Object3D } from 'three'
 import { SKIPPER, lineText } from './config'
@@ -45,19 +45,25 @@ export function SkipperBubble() {
 function Balloon() {
   const line = useSkipperStore((s) => s.line)
   const send = useSkipperStore((s) => s.send)
-  const box = useRef<HTMLDivElement>(null)
+  const box = useRef<HTMLDivElement | null>(null)
   // Measured once and on resize, never per frame: reading layout in the frame
   // loop would force a reflow sixty times a second.
   const size = useRef({ w: BOX_GUESS.w, h: BOX_GUESS.h })
 
-  useEffect(() => {
-    const el = box.current
+  // A callback ref, not an effect: drei's `<Html>` renders its children into a
+  // separate root, so the element does not exist yet when this component's own
+  // effects run and an effect on `box.current` would find nothing to observe.
+  const observer = useRef<ResizeObserver | null>(null)
+  const setBox = useCallback((el: HTMLDivElement | null) => {
+    observer.current?.disconnect()
+    observer.current = null
+    box.current = el
     if (!el) return
-    const ro = new ResizeObserver(() => {
+    size.current = { w: el.offsetWidth, h: el.offsetHeight }
+    observer.current = new ResizeObserver(() => {
       size.current = { w: el.offsetWidth, h: el.offsetHeight }
     })
-    ro.observe(el)
-    return () => ro.disconnect()
+    observer.current.observe(el)
   }, [])
 
   const calculatePosition = useCallback((obj: Object3D, camera: Camera, vp: { width: number; height: number }): [number, number] => {
@@ -100,7 +106,7 @@ function Balloon() {
       // meant to pin to an edge there instead, so the hook is overridden to a no-op.
       onOcclude={() => undefined}
     >
-      <div ref={box} className="skipper-bubble" data-clamped="false">
+      <div ref={setBox} className="skipper-bubble" data-clamped="false">
         <SkipperMessage
           text={lineText(line, SKIPPER.locale)}
           link={SKIPPER.link}

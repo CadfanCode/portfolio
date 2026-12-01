@@ -9,7 +9,7 @@ import type { Tick } from './machine'
 import { SkipperErrorBoundary } from './SkipperErrorBoundary'
 import { makeSession } from './session'
 import { speechSeconds } from './voiceState'
-import { getSpeechS, useSkipperStore } from './useSkipperStore'
+import { getLiveSkipper, getSpeechS, useSkipperStore } from './useSkipperStore'
 
 // Lazy so that neither the yacht, its path nor the recorder is fetched before
 // they are needed. `path.ts` is reached only through `SkipperScene`, which is
@@ -20,6 +20,8 @@ const PerfRecorder = lazy(() => import('./PerfRecorder').then((m) => ({ default:
 /** `?perf=1`: frame-time recording and phase logging for the benchmark script. */
 const PERF = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('perf') === '1'
 
+/** Frames longer than this are logged under `?perf=1`, in seconds. */
+const HITCH_S = 0.04
 /** How long a load may hang before the visit is quietly abandoned. */
 const LOAD_TIMEOUT_MS = 30_000
 /** How often weather is looked up. Twice a second is plenty for a front that takes minutes to move. */
@@ -63,6 +65,7 @@ function Visit() {
 function Running({ force }: { force: boolean }) {
   const phase = useSkipperStore((s) => s.state.phase)
   const seen = useSkipperStore((s) => s.state.seen)
+  const loaded = useSkipperStore((s) => s.state.loaded)
   const line = useSkipperStore((s) => s.line)
   const send = useSkipperStore((s) => s.send)
 
@@ -98,12 +101,22 @@ function Running({ force }: { force: boolean }) {
   }, [phase])
 
   useEffect(() => {
-    if (phase !== 'loading') return
-    const id = setTimeout(() => send({ type: 'failed' }), LOAD_TIMEOUT_MS)
+    // Only for a load that has not finished: one that is done and waiting for the visitor to come back is fine.
+    if (phase !== 'loading' || loaded) return
+    const id = setTimeout(() => {
+      send({ type: 'failed' })
+      // Still suspended, so the scene's own cleanup never runs: release what the loader fetched.
+      void import('./clearModels').then((c) => c.clearModels())
+    }, LOAD_TIMEOUT_MS)
     return () => clearTimeout(id)
-  }, [phase, send])
+  }, [phase, loaded, send])
 
   useFrame((state, delta) => {
+    // A frame the visitor would feel, with the phase it landed in, to find what loading costs.
+    if (PERF && delta > HITCH_S) {
+      const live = getLiveSkipper()
+      console.info(`[skipper-hitch] ${(delta * 1000).toFixed(0)} ${live.phase} ${live.t.toFixed(2)}`)
+    }
     clock.current = state.clock.elapsedTime
     const s = useSceneStore.getState()
     tick.dt = delta
