@@ -3,7 +3,6 @@ import { useEffect } from 'react'
 import { HalfFloatType, WebGLRenderTarget } from 'three'
 import type { Material, Object3D, Texture } from 'three'
 import { bootBuilt, bootTextures } from '../bootProgress'
-import { skipperSettled } from '../skipper'
 import { useSceneStore } from '../state/useSceneStore'
 
 /** Longest the opening may be held for the warm-up before it starts anyway. */
@@ -109,8 +108,7 @@ export function ShaderWarmup() {
           do {
             const texture = queue.pop()
             if (!texture) {
-              // The yacht alongside warms itself; it should be there when the clouds part.
-              void skipperSettled().then(finish)
+              finish()
               return
             }
             gl.initTexture(texture)
